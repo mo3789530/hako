@@ -16,10 +16,18 @@ export function apiErrorMessage(error: unknown, resource: string): string {
 }
 
 export async function getAPI<T>(path: string, signal: AbortSignal): Promise<T> {
+  return requestAPI<T>(path, signal, 'GET')
+}
+
+export async function postAPI<T>(path: string): Promise<T> {
+  return requestAPI<T>(path, undefined, 'POST')
+}
+
+async function requestAPI<T>(path: string, signal: AbortSignal | undefined, method: 'GET' | 'POST'): Promise<T> {
   const token = await accessToken()
   if (!token) throw new APIError(401)
-  signal.throwIfAborted()
-  const response = await fetch(path, { signal, headers: { Authorization: `Bearer ${token}` } })
+  signal?.throwIfAborted()
+  const response = await fetch(path, { method, signal, headers: { Authorization: `Bearer ${token}` } })
   if (!response.ok) {
     let code: string | undefined
     try {

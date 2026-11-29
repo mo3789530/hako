@@ -3,6 +3,10 @@
 Install dependencies with `bun install --frozen-lockfile`, then run `bun run dev`.
 Use `bun run build` for type checking and the production build.
 Run `bun run test` for unit tests and `bun run test:e2e` for Playwright.
+The public console API contract is `openapi.yaml`; run `bun run api:generate`
+after changing it and `bun run api:check` to verify the generated TypeScript
+types. The generator is isolated under `codegen/` so its TypeScript 5 peer
+dependency does not replace the application's TypeScript 7 compiler.
 Install Playwright Chromium with `bunx playwright install chromium`, or set
 `HAKO_CHROMIUM_PATH` to a compatible local Chromium executable.
 

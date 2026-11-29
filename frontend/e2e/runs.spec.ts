@@ -9,10 +9,17 @@ test('shows agent runs in the list, board and detail', async ({ page }) => {
       profile: { sub: 'test-user' },
     }))
   })
+  let cancellationRequested = false
+  let cancellationCalls = 0
   await page.route('**/v1/tenants/tenant-1/workload-runs**', async (route) => {
     expect(route.request().headers().authorization).toBe('Bearer test-token')
     const run = { id: 'run-1', kind: 'agent', state: 'running', subprocess_type: 'direct', github_repository_id: 42, updated_at: '2026-11-29T00:00:00Z', artifacts: [{ id: 'artifact-1', kind: 'logs', size_bytes: 123, sha256: 'abc' }] }
-    const body = route.request().url().includes('/run-1') ? run : { items: [run], total: 1, limit: 20, offset: 0 }
+    if (route.request().method() === 'POST') {
+      cancellationCalls++
+      cancellationRequested = true
+      return route.fulfill({ status: 202, json: { ...run, desired_state: 'cancelled' } })
+    }
+    const body = route.request().url().includes('/run-1') ? { ...run, ...(cancellationRequested ? { desired_state: 'cancelled' } : {}) } : { items: [run], total: 1, limit: 20, offset: 0 }
     await route.fulfill({ json: body })
   })
   await page.goto('/tenants/tenant-1/runs')
@@ -24,6 +31,10 @@ test('shows agent runs in the list, board and detail', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'run-1' })).toBeVisible()
   await expect(page.getByText('状態 running')).toBeVisible()
   await expect(page.getByText('logs — 123 bytes — SHA-256 abc')).toBeVisible()
+  await page.getByRole('button', { name: 'Runをキャンセル' }).click()
+  await expect(page.getByRole('status')).toHaveText('キャンセルを受け付けました。状態を確認しています。')
+  await expect(page.getByRole('button', { name: 'Runをキャンセル' })).toHaveCount(0)
+  expect(cancellationCalls).toBe(1)
 })
 
 test('shows access denied and does not expose cached data after logout', async ({ page }) => {
@@ -85,6 +96,23 @@ test('shows a safe retry message for a conflicting run revision', async ({ page 
   await page.route('**/v1/tenants/tenant-1/workload-runs/run-conflict', (route) =>
     route.fulfill({ status: 409, json: { error: { code: 'revision_conflict', message: 'private detail' } } }))
   await page.goto('/tenants/tenant-1/runs/run-conflict')
+  await expect(page.getByRole('alert')).toHaveText('状態が更新されました。最新の情報を再読み込みしてください。')
+  await expect(page.getByText('private detail')).toHaveCount(0)
+})
+
+test('reports a stale cancellation request without exposing API details', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('oidc.user:https://issuer.example.test:test-client', JSON.stringify({
+      access_token: 'test-token', token_type: 'Bearer', expires_at: Math.floor(Date.now() / 1000) + 3600,
+      profile: { sub: 'test-user' },
+    }))
+  })
+  await page.route('**/v1/tenants/tenant-1/workload-runs/run-stale-cancel**', (route) => {
+    if (route.request().method() === 'POST') return route.fulfill({ status: 409, json: { error: { code: 'state_conflict', message: 'private detail' } } })
+    return route.fulfill({ json: { id: 'run-stale-cancel', kind: 'agent', state: 'running', updated_at: '2026-11-29T00:00:00Z' } })
+  })
+  await page.goto('/tenants/tenant-1/runs/run-stale-cancel')
+  await page.getByRole('button', { name: 'Runをキャンセル' }).click()
   await expect(page.getByRole('alert')).toHaveText('状態が更新されました。最新の情報を再読み込みしてください。')
   await expect(page.getByText('private detail')).toHaveCount(0)
 })

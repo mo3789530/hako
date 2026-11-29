@@ -4,6 +4,12 @@ The public Control Plane API is versioned under `/v1`. This document records the
 implemented request, error, pagination, and audit conventions so the CLI and API
 can evolve independently.
 
+The current public surface used by the Web Console is defined in
+[`frontend/openapi.yaml`](../frontend/openapi.yaml). CI checks its generated
+TypeScript declarations against that source. The schema intentionally covers
+only console endpoints; it is not a complete OpenAPI description of every
+Control Plane route.
+
 ## Health endpoints
 
 `GET /healthz` is an unauthenticated, minimal liveness endpoint for load

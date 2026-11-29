@@ -2,6 +2,8 @@
   "name": "frontend",
   "scripts": {
     "dev": "vite",
+    "api:generate": "cd codegen && bun run generate",
+    "api:check": "cd codegen && bun run check",
     "build": "tsc --noEmit && vite build",
     "test": "bun test src",
     "test:e2e": "playwright test"

@@ -4,7 +4,7 @@
 
 ## 現在の着手候補
 
-- [Task 101 — Hako Web Console](task-101-frontend-console.md): React と TanStack による Coding Agent 画面の実装計画。
+- [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Console、Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューをローカル実装。OpenAPI型生成、CI、15件のmock E2Eを追加。実Cognito/staging、Coding Agent作成、Spec Kit承認/再開APIはタスク本文の外部ゲートと依存を参照。
 
 - [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。
 

@@ -1,0 +1,12 @@
+{
+  "name": "hako-api-typegen",
+  "private": true,
+  "scripts": {
+    "generate": "openapi-typescript ../openapi.yaml --output ../src/api.generated.ts",
+    "check": "openapi-typescript ../openapi.yaml --output ../src/api.generated.ts --check"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

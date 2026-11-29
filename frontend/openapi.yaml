@@ -1,0 +1,463 @@
+openapi: 3.1.0
+info:
+  title: Hako Coding Agent Console API
+  version: 1.0.0
+  description: Public API surface used by the Hako Web Console.
+servers:
+  - url: /
+security:
+  - CognitoAccessToken: []
+paths:
+  /v1/tenants:
+    get:
+      operationId: listMyTenants
+      summary: List the authenticated user's tenant memberships
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Tenant memberships visible to the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/github/installations:
+    get:
+      operationId: listGitHubInstallations
+      summary: List active and pending Tenant GitHub App installation claims
+      description: Requires Tenant Owner or Admin membership.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '200':
+          description: Installations and their binding status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [installations]
+                properties:
+                  installations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitHubInstallation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/github/installations/{installation_id}/repositories:
+    get:
+      operationId: listGitHubInstallationRepositories
+      summary: List registered repositories for an Installation
+      description: Requires Tenant Owner or Admin membership.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: installation_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Repositories registered to the Tenant Installation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [repositories]
+                properties:
+                  repositories:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitHubRepository'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workload-runs:
+    get:
+      operationId: listWorkloadRuns
+      summary: List workload runs visible to the caller
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WorkloadKind'
+      responses:
+        '200':
+          description: Paginated runs; item visibility is scoped by tenant role and requester
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadRunList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workload-runs/{run_id}:
+    get:
+      operationId: getWorkloadRun
+      summary: Read one workload run and artifact integrity metadata
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Run visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workload-runs/{run_id}/cancel:
+    post:
+      operationId: cancelWorkloadRun
+      summary: Request cancellation of a visible workload run
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '202':
+          description: Cancellation request accepted; execution cleanup may still be in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+components:
+  securitySchemes:
+    CognitoAccessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito access token with the hako/api scope.
+  parameters:
+    TenantId:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 1000000
+        default: 0
+  responses:
+    InvalidRequest:
+      description: Invalid query or request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Authentication is required or has expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: Resource is missing or hidden by tenant/requester visibility
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: Run state changed before the requested transition
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ServerError:
+      description: The API could not complete the request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    TenantRole:
+      type: string
+      enum: [owner, admin, member]
+    TenantSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, role]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: '#/components/schemas/TenantRole'
+    TenantList:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantSummary'
+        limit:
+          type: integer
+        offset:
+          type: integer
+    GitHubInstallation:
+      type: object
+      required: [tenant_id, installation_id, account_login, status, suspended, requested_by, requested_at, updated_at]
+      properties:
+        tenant_id:
+          type: string
+        installation_id:
+          type: integer
+          format: int64
+        github_app_id:
+          type: integer
+          format: int64
+        account_login:
+          type: string
+        status:
+          type: string
+          enum: [pending, active, revoked]
+        suspended:
+          type: boolean
+        requested_by:
+          type: string
+        requested_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    GitHubRepository:
+      type: object
+      required: [tenant_id, installation_id, github_repository_id, owner_login, repository_name, default_branch, factory_enabled, preview_enabled, actions_runner_enabled, synchronized_at]
+      properties:
+        tenant_id:
+          type: string
+        installation_id:
+          type: integer
+          format: int64
+        github_repository_id:
+          type: integer
+          format: int64
+        owner_login:
+          type: string
+        repository_name:
+          type: string
+        default_branch:
+          type: string
+        factory_enabled:
+          type: boolean
+        factory_enabled_at:
+          type: string
+          format: date-time
+        preview_enabled:
+          type: boolean
+        preview_enabled_at:
+          type: string
+          format: date-time
+        actions_runner_enabled:
+          type: boolean
+        actions_runner_enabled_at:
+          type: string
+          format: date-time
+        synchronized_at:
+          type: string
+          format: date-time
+    WorkloadKind:
+      type: string
+      enum: [job, agent, preview]
+    WorkloadState:
+      type: string
+      enum: [pending, queued, provisioning, running, succeeded, failed, cancelled, timed_out]
+    WorkloadArtifact:
+      type: object
+      additionalProperties: false
+      required: [id, kind, size_bytes, sha256, redacted, created_at]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        redacted:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    WorkloadRun:
+      type: object
+      additionalProperties: false
+      required: [id, tenant_id, kind, runtime_class, subprocess_type, subprocess_version, trust_level, desired_state, state, timeout_seconds, timeout_at, revision, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+        kind:
+          $ref: '#/components/schemas/WorkloadKind'
+        requested_by:
+          type: string
+        correlation_id:
+          type: string
+        github_installation_id:
+          type: integer
+          format: int64
+        github_repository_id:
+          type: integer
+          format: int64
+        github_integration_id:
+          type: string
+        github_config_revision:
+          type: integer
+          format: int64
+        github_credential_generation:
+          type: integer
+          format: int64
+        commit_sha:
+          type: string
+        ref:
+          type: string
+        trigger_event:
+          type: string
+        trigger_branch:
+          type: string
+        runtime_class:
+          type: string
+        subprocess_type:
+          type: string
+        subprocess_version:
+          type: string
+        trust_level:
+          type: string
+        desired_state:
+          type: string
+          enum: [running, cancelled]
+        state:
+          $ref: '#/components/schemas/WorkloadState'
+        resource_plane_id:
+          type: string
+        timeout_seconds:
+          type: integer
+          format: int64
+        timeout_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        error_code:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        pipeline_results:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkloadArtifact'
+    WorkloadRunList:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkloadRun'
+        total:
+          type: integer
+          format: int64
+        limit:
+          type: integer
+        offset:
+          type: integer
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
