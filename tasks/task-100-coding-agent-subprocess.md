@@ -2,7 +2,7 @@
 
 着手中。[設計](../docs/coding-agent-platform.md#選択式の開発サブプロセス次期設計)。AgentCore の実環境検証は Task 90・96・99 の受け入れ条件に従う。
 
-1. [x] Domain、DSQL Run 作成・読出し、Resource Plane 仕様 API v5 に Subprocess type/version を追加し、Direct を既定値にした。未対応値は拒否し、Direct の既存冪等性 fingerprint を維持する。`/hako implement --subprocess direct|speckit` を Run へ保存する入口も追加。GitHub Actions と Web UI の選択面は項目 10・11。
+1. [x] Domain、DSQL Run 作成・読出し、Resource Plane 仕様 API v5 に Subprocess type/version を追加し、Direct を既定値にした。未対応値は拒否し、Direct の既存冪等性 fingerprint を維持する。`/hako implement --subprocess direct|speckit` を Run へ保存する入口も追加。GitHub Actions と正式な Web Run 作成 endpoint は項目 10 を参照。Web の選択・設定プレビューは Task 101 に実装。
 2. [x] バージョン付き Subprocess Interface と Registry、ProcessResult の artifact・approval 項目を追加する。
 3. [x] AgentCore Worker から Registry と Direct Adapter を呼び、既存 Runtime を実行する経路を追加。ProcessResult の起動状態を検証し、failed/waiting/completed/unknown/adapter error を固定 error code の terminal Workload result に写像して Runtime を呼ばない。Direct の成功結果は既存 `AgentCoreWorkloadResult` に集約。失敗詳細・Approval の本文は公開しない。Python Runtime テスト 8 件、Worker 成功・未対応 Spec Kit・各起動状態のテストが通過。Spec Kit固有のApproval/Artifacts投影は項目 7・10 の実行契約/API待ち。
 4. [x] CheckpointStore と検証可能な manifest を定義し、形式・実行識別子・コミット・アーカイブ digest を検証する。
@@ -12,4 +12,4 @@
 8. [blocked] 項目 7 の Spec Kit 実行 Adapter が未成立のため、AgentCore 実行と組み合わせ検証は開始できない。対応 Runtime と Coding Agent の Capability 登録後に再開。
 9. [blocked] 保存層は再起動後のアーカイブ復元を検証するが、Spec Kit Workflow State を含む Checkpoint 形式と復元先 Runtime の取込処理が未定義。項目 7・8 の実装後に PoC。
 10. [blocked] Issue command の Direct/Spec Kit 選択は実装済み。GitHub Actions 用 Coding Agent 作成 endpoint、承認・再開の API がなく、この repository には reusable Action もないため残りを接続できない。共通 Agent Run endpoint と承認 API の実装後に再開。
-11. [blocked] Repository に Web UI アプリが存在しないため、選択・工程表示の実装先がない。Web UI の配置先とデプロイ形態が定まった時点で着手。
+11. [x] Task 101 の `frontend/` に Runtime・Coding Agent・Subprocess の選択 UI と Spec Kit 工程のプレビューを実装。既存 Workload 一覧・詳細・Kanban と同じ画面に統合した。Run 作成 API と Spec Kit 進捗・承認の実接続は項目 10 と Task 101 FE-06/07 に残る。

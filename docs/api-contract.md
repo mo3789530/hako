@@ -42,6 +42,29 @@ duplicate parameters, empty values, and out-of-range/non-integer values return
 HTTP 400 `invalid_pagination`. The response contains `items`, `total`, `limit`,
 and `offset`; cursor pagination is not implemented yet.
 
+## Coding Agent console reads
+
+`GET /v1/tenants` returns only Tenants for the authenticated Cognito `sub`
+after it resolves to a Hako User. It accepts the same `limit` (default 20,
+range 1–100) and `offset` (default 0, range 0–1,000,000) parameters and
+returns `{items:[{id,name,role}],limit,offset}`. Tenant IDs and roles
+come from the membership rows; callers cannot supply a user ID.
+
+`GET /v1/tenants/{tenant_id}/workload-runs` accepts optional `kind` (`job`,
+`agent`, or `preview`) together with `limit` and `offset`. When omitted,
+`kind` retains the unfiltered legacy behavior. The `total` and `items` are
+both filtered by kind and existing requester visibility: Owners/Admins see
+all Tenant Runs and other members see only their own. Unknown or duplicate
+query parameters return HTTP 400. Missing Tenant membership and Runs hidden
+by requester visibility use HTTP 404.
+
+Console clients must not render the API error `message` field. They may use
+the stable error code for handling, while presenting safe status-based text:
+401 asks the user to authenticate, 403 reports denied access, 404 says the
+resource was not found or is unavailable, and 409 asks the user to reload.
+This keeps existence-hiding behavior intact and prevents backend details from
+being exposed in the browser.
+
 ## Tenant GitHub App metadata
 
 Tenant App metadata routes are registered only when

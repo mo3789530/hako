@@ -1,0 +1,56 @@
+# Task 101 — Hako Web Console
+
+設計案。Task 100 の Web UI を具体化する。初回の対象は Coding Agent の実行一覧・詳細と設定プレビュー。配置先は `frontend/` を提案する。
+
+## 技術構成
+
+React + TypeScript 7 + Vite の SPA。Bun をパッケージマネージャーと実行環境に使う。TanStack Router でルートと絞り込みの URL を管理し、TanStack Query で API データの取得と更新を管理する。フォームの入力状態は React で始める。
+
+## 実装順
+
+| ID | 優先度 | タスクと完了条件 | 依存 |
+| --- | --- | --- | --- |
+| FE-01 | implemented locally | Cognito access token と scope、同一オリジン API、ローカル Vite proxy、所属テナント一覧 API と画面選択を実装。PostgreSQL 統合テストと mock E2E で確認。実環境の callback、token 更新、logout と配信先の検証は未完了。 | — |
+| FE-02 | P0 | 完了。Router、QueryClient、型チェック、ビルド、テナント付きルート、404・エラー画面を用意。Bun と TypeScript 7 でビルド成功。 | — |
+| FE-03 | P0 | PKCE ログイン、元の画面への復帰、session storage、token 更新、同一オリジン API、401・403 表示、キャッシュ破棄、Cognito logout endpoint への遷移を追加。同時 refresh を共有しログアウト時に完了を待つ。callback の code と state は処理前にアドレスバーから除去。更新中のログアウトと未要求 callback の拒否を含む模擬 OIDC/API の E2E 14 件が通過。API 404/409 の安全な表示と再読み込みも確認。実 Cognito callback・token 更新・logout、API 配信設定での実動作検証は未完了。 | FE-01, FE-02 |
+| FE-04 | implemented locally | 既存 Run 一覧・詳細・成果物メタデータを接続し、サーバー側 Agent 絞り込みと実行中の定期取得を追加。PostgreSQL/API 統合テストで種別別件数・不正種別・テナント分離を確認し、mock E2E でテナント切替と成果物表示を確認。実 Cognito を含む統合検証は未完了。 | FE-03 |
+| FE-05 | P0 | 完了。設定プレビューの入力、Direct 既定値、Spec Kit 工程と YAML コピーを実装。Playwright で入力変更・コピー・直接 URL を確認。 | FE-02 |
+| FE-06 | blocked | 正式な Run 作成 endpoint は未実装。既存 `POST /workload-runs` は汎用 Job 作成専用で、既存 Agent Broker は `issue_comment` の処理済み delivery と Issue/Comment ID、task digest を必須とする。Task 100 の Agent 実行入口とWeb起点task保存・認可・冪等性を一貫して定義するまで、プレビューから作成を送らない。 | FE-03, FE-05、Task 100 item 10 |
+| FE-07 | blocked | Spec Kit の進捗・成果物・承認 API は未接続。承認対象 revision と成果物を表示し、サーバーが権限・revision を検証する契約が必要。Task 100 items 7–9 の Adapter・Checkpoint 復元契約が未成立。 | Task 100 items 7–9 |
+| FE-08 | implemented locally | CI に Bun の型チェック・ビルド、単体テスト、Playwright を追加。mock API で Run 閲覧・403/404/409・ローカルログアウト、直リンクと設定コピーを検証済み。ステージング配信と実環境でのテナント分離検証は外部環境がなく未完了。 | FE-03〜05 |
+| FE-09 | implemented locally | 閲覧用 Kanban と一覧切替、ページ範囲、状態分類、Repository ID と詳細へのリンクを追加。Playwright で mock API を使った一覧・Kanban・詳細遷移を確認。実環境 API 検証と承認待ちの API-07 接続は未完了。 | FE-04、承認待ち表示は API-07 |
+
+## 認証調査メモ
+
+既存 API は Cognito access token と `hako/api` scope を検証し、検証済み subject を Hako User に対応付けてテナント所属を検査する。CLI 用 Cognito client は authorization code flow を利用する。SPA の callback・CORS・token 保持・更新・ログアウトとテナント一覧取得は FE-01 で決定し、配信環境で検証する。参照は [Cognito API 認証](../docs/cognito-api-auth.md) と [テナント認証](../docs/tenant-identity-and-rbac.md)。
+
+Workspace、Runner、管理設定は別フェーズで要件を整理する。
+
+## 残っている実行ゲート
+
+- Cognito 実クライアント callback/token refresh/logout と API same-origin 配信設定は、許可済みステージング環境がないため未検証。CI は mock OIDC/API での回帰確認。
+- `POST` の Coding Agent 作成、Spec Kit 状態・承認 API は未実装。UI は誤って汎用 Job を Coding Agent として作らないよう設定プレビューに留める。
+- API 契約は `docs/api-contract.md` と Go/TypeScript の型で記録。OpenAPI からのTypeScript型生成とCIでの生成差分検証は未実装。
+
+## API インターフェース
+
+以下の `T` は `/v1/tenants/{tenant_id}`、`R` は `T/workload-runs/{run_id}`。提案ルートは実装前に Go 側と合意し、OpenAPI に定義する。
+
+| ID | 操作 | リクエストとレスポンス | 状態 |
+| --- | --- | --- | --- |
+| API-01 | ログイン・セッション・テナント一覧 | `GET /v1/tenants?limit=100&offset=0` は認証済みユーザーの所属テナント ID・名前・ロールを返す。既存 `GET T/membership` は選択済みテナントの確認に使う。 | 一覧 API と画面を実装済み |
+| API-02 | リポジトリを選ぶ | `GET T/github/installations` と `GET T/github/installations/{installation_id}/repositories`。フォームには表示名と installation/repository ID を使う。 | 既存 |
+| API-03 | Run 一覧 | `GET T/workload-runs?kind=agent&limit=20&offset=0` → `{items,total,limit,offset}`。種別を絞り込んだ total とページを返す。 | 実装済み。種別未指定の既存動作を維持 |
+| API-04 | Run 詳細 | `GET R` → Workload Run と成果物メタデータ。UI で使用する状態、日時、Subprocess、エラーコードの公開項目と旧データの既定値を確定する。 | 既存。公開 DTO を確認 |
+| API-05 | 選択可能な構成を取得 | 提案 `GET T/coding-agent/capabilities?installation_id=…&repository_id=…` → 利用可能な Runtime・Agent・Subprocess の組み合わせと既定値。 | Run 作成と同時に追加 |
+| API-06 | Coding Agent Run を作成 | 提案 `POST T/coding-agent/runs`。本体は installation/repository ID、commit SHA、task、runtime、agent、subprocess。 `Idempotency-Key` を受け、作成した Run ID と状態を返す。コミット・権限・組み合わせはサーバーが検証する。 | 新規。既存 POST の作成 DTO には task や subprocess がない |
+| API-07 | 進捗と承認待ちを取得 | 提案 `GET R/subprocess` → 工程、状態、成果物 ID、承認 ID と revision。保存先の内部参照はサーバー側で解決する。 | Task 100 の Runtime 契約待ち |
+| API-08 | 承認・却下 | 提案 `POST R/subprocess/approvals/{approval_id}/decision`。decision と expected_revision を送り、更新後の状態を返す。古い revision は 409。承認と再開イベント登録をサーバー側で処理する。 | Task 100 の承認契約待ち |
+| API-09 | キャンセル・成果物取得 | `POST R/cancel` と、構成で有効な場合の `POST R/artifacts/{artifact_id}/download-ticket`。 | 既存。画面への接続は別タスク |
+
+### 契約の受け入れ条件
+
+- 公開 API の OpenAPI 定義から TypeScript 型を生成し、CI で生成差分を検出する。既存 API の実際のレスポンスを fixture に使う。
+- Go API の `{error:{code,message}}` 形式を確認し、認証切れ・権限不足・対象なし・競合を画面で区別する。既存の存在秘匿用 404 を維持する。
+- 一覧・詳細は既存のテナントと依頼者の可視性に従う。追加 API もテナントと Run の組み合わせを検証する。
+- FE-03〜05 は API-01〜04 を対象とし、設定プレビューはローカルで生成する。FE-06 は API-05〜06、FE-07 は API-07〜08 に依存する。

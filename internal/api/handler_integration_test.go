@@ -98,6 +98,13 @@ func TestTenantMembershipRouteResolvesUserAndRejectsNonMembers(t *testing.T) {
 			return serviceReportKey, nil
 		},
 	})
+	tenantRequest := httptest.NewRequest(http.MethodGet, "/v1/tenants", nil)
+	tenantRequest.Header.Set("Authorization", "Bearer "+signTenantAPIToken(t, privateKey, issuer, "member-subject", "openid hako/api"))
+	tenantResponse := httptest.NewRecorder()
+	handler.ServeHTTP(tenantResponse, tenantRequest)
+	if tenantResponse.Code != http.StatusOK || !strings.Contains(tenantResponse.Body.String(), `"id":"tenant_member"`) || strings.Contains(tenantResponse.Body.String(), "tenant_other") {
+		t.Fatalf("tenant list must contain only memberships: HTTP %d %s", tenantResponse.Code, tenantResponse.Body.String())
+	}
 	reportWorkspaceCheckout := func(report workspaceRepositoryCheckoutReport) *httptest.ResponseRecorder {
 		body, err := json.Marshal(report)
 		if err != nil {
