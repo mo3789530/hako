@@ -38,6 +38,19 @@ func TestCheckpointLeaseAndAdoptionAreFencedAndAtomic(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := transaction.Within(ctx, pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
+		agents, total, err := ListByKind(ctx, tx, "tenant_ckpt", "", domain.WorkloadAgent, 10, 0)
+		if err != nil || total != 1 || len(agents) != 1 || agents[0].ID != "run_ckpt" {
+			t.Fatalf("agent filter total=%d runs=%v err=%v", total, agents, err)
+		}
+		jobs, total, err := ListByKind(ctx, tx, "tenant_ckpt", "", domain.WorkloadJob, 10, 0)
+		if err != nil || total != 0 || len(jobs) != 0 {
+			t.Fatalf("job filter total=%d runs=%v err=%v", total, jobs, err)
+		}
+		return struct{}{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	var revision int64
 	if _, err := transaction.Within(ctx, pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
 		var err error

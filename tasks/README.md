@@ -4,6 +4,8 @@
 
 ## 現在の着手候補
 
+- [Task 101 — Hako Web Console](task-101-frontend-console.md): React と TanStack による Coding Agent 画面の実装計画。
+
 - [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。
 
 - **Task 90 — AgentCore Runtime Coding Agent**：実行バックエンド追加の親タスク。全体状況は[Task 90](task-90-agentcore-coding-agent.md)を参照。

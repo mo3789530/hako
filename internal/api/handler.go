@@ -288,6 +288,7 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	protected.POST("/v1/tenants/:tenant_id/model-credentials/:provider/disable", disableModelCredential(pool),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	protected.GET("/v1/health", health, RequireScopes(auth.HakoAPIScope))
+	protected.GET("/v1/tenants", listMyTenants(pool), RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool))
 	protected.GET("/v1/service-catalog", listServiceCatalog, RequireScopes(auth.HakoAPIScope))
 	protected.GET("/v1/tenants/:tenant_id/membership", tenantMembership,
 		RequireScopes(auth.HakoAPIScope),
@@ -400,6 +401,45 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	protected.POST("/v1/tenants/:tenant_id/workload-runs/:run_id/cancel", cancelWorkloadRun(pool),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	return e
+}
+
+func listMyTenants(pool transaction.Beginner) echo.HandlerFunc {
+	type tenantEntry struct {
+		ID   domain.TenantID   `json:"id"`
+		Name string            `json:"name"`
+		Role domain.TenantRole `json:"role"`
+	}
+	return func(c *echo.Context) error {
+		user, ok := HakoUserFromContext(c)
+		if !ok || pool == nil {
+			return databaseUnavailable(c)
+		}
+		limit, offset, err := parseWorkspacePage(c)
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, errorResponse{Error: errorBody{Code: "invalid_pagination", Message: "invalid pagination"}})
+		}
+		items, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) ([]tenantEntry, error) {
+			rows, err := tx.Query(ctx, `SELECT t.id,t.name,m.role FROM tenant_members m JOIN tenants t ON t.id=m.tenant_id
+				WHERE m.user_id=$1 ORDER BY t.id LIMIT $2 OFFSET $3`, user.ID, limit, offset)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			entries := make([]tenantEntry, 0)
+			for rows.Next() {
+				var entry tenantEntry
+				if err := rows.Scan(&entry.ID, &entry.Name, &entry.Role); err != nil {
+					return nil, err
+				}
+				entries = append(entries, entry)
+			}
+			return entries, rows.Err()
+		})
+		if err != nil {
+			return databaseUnavailable(c)
+		}
+		return c.JSON(http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset})
+	}
 }
 
 type workloadRunListResponse struct {
@@ -518,11 +558,15 @@ func listWorkloadRuns(pool transaction.Beginner) echo.HandlerFunc {
 		if !ok || pool == nil {
 			return databaseUnavailable(c)
 		}
-		limit, offset, err := parseWorkspacePage(c)
+		limit, offset, err := parseWorkspacePage(c, "kind")
 		if err != nil {
 			return c.JSON(http.StatusBadRequest, errorResponse{Error: errorBody{Code: "invalid_pagination", Message: "limit must be 1-100 and offset must be 0-1000000"}})
 		}
 		tenantID := domain.TenantID(strings.TrimSpace(c.Param("tenant_id")))
+		kind := domain.WorkloadKind(c.QueryParam("kind"))
+		if kind != "" && kind != domain.WorkloadJob && kind != domain.WorkloadAgent && kind != domain.WorkloadPreview {
+			return c.JSON(http.StatusBadRequest, errorResponse{Error: errorBody{Code: "invalid_kind", Message: "invalid Workload Run kind"}})
+		}
 		result, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (workloadRunListResponse, error) {
 			membership, err := authz.RequireTenantMembership(ctx, tx, user.ID, tenantID)
 			if err != nil {
@@ -532,7 +576,7 @@ func listWorkloadRuns(pool transaction.Beginner) echo.HandlerFunc {
 			if membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin {
 				requestedBy = user.ID
 			}
-			items, total, err := workloads.List(ctx, tx, tenantID, requestedBy, limit, offset)
+			items, total, err := workloads.ListByKind(ctx, tx, tenantID, requestedBy, kind, limit, offset)
 			return workloadRunListResponse{Items: items, Total: total, Limit: limit, Offset: offset}, err
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) {
@@ -1444,11 +1488,15 @@ func getWorkspace(pool transaction.Beginner) echo.HandlerFunc {
 	}
 }
 
-func parseWorkspacePage(c *echo.Context) (int, int, error) {
+func parseWorkspacePage(c *echo.Context, extra ...string) (int, int, error) {
 	limit, offset := 20, 0
 	query := c.QueryParams()
 	for name, values := range query {
-		if (name != "limit" && name != "offset") || len(values) != 1 || values[0] == "" {
+		allowed := name == "limit" || name == "offset"
+		for _, item := range extra {
+			allowed = allowed || name == item
+		}
+		if !allowed || len(values) != 1 || values[0] == "" {
 			return 0, 0, errors.New("invalid pagination query")
 		}
 	}

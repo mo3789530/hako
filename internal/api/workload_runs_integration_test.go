@@ -261,6 +261,18 @@ func TestWorkloadRunRoutesEnforceTenantAndRequesterVisibility(t *testing.T) {
 	if ownerList.Code != http.StatusOK || !strings.Contains(ownerList.Body.String(), `"total":5`) {
 		t.Fatalf("Tenant owner should see all tenant runs with pagination: HTTP %d %s", ownerList.Code, ownerList.Body.String())
 	}
+	filtered := request("runs-owner", http.MethodGet, "/v1/tenants/tenant_runs_a/workload-runs?kind=agent")
+	if filtered.Code != http.StatusOK || !strings.Contains(filtered.Body.String(), `"total":0`) {
+		t.Fatalf("agent filter should exclude job runs: HTTP %d %s", filtered.Code, filtered.Body.String())
+	}
+	invalidKind := request("runs-owner", http.MethodGet, "/v1/tenants/tenant_runs_a/workload-runs?kind=unknown")
+	if invalidKind.Code != http.StatusBadRequest {
+		t.Fatalf("unknown kind should be rejected: HTTP %d %s", invalidKind.Code, invalidKind.Body.String())
+	}
+	foreignFiltered := request("runs-other", http.MethodGet, "/v1/tenants/tenant_runs_a/workload-runs?kind=job")
+	if foreignFiltered.Code != http.StatusNotFound {
+		t.Fatalf("kind filter must retain tenant isolation: HTTP %d %s", foreignFiltered.Code, foreignFiltered.Body.String())
+	}
 	usage := request("runs-member", http.MethodGet, "/v1/tenants/tenant_runs_a/usage")
 	if usage.Code != http.StatusOK || !strings.Contains(usage.Body.String(), `"workload_runs_used":5`) || !strings.Contains(usage.Body.String(), `"workload_runs_limit":5`) ||
 		!strings.Contains(usage.Body.String(), `"queued_workload_runs_used":0`) || !strings.Contains(usage.Body.String(), `"queued_workload_runs_limit":3`) {

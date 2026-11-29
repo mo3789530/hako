@@ -450,17 +450,24 @@ func loadPipelineResults(ctx context.Context, tx pgx.Tx, run *domain.WorkloadRun
 // the result to one requester; callers must authorize Tenant membership and
 // decide whether to pass that filter.
 func List(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, requestedBy domain.UserID, limit, offset int) ([]domain.WorkloadRun, int64, error) {
+	return ListByKind(ctx, tx, tenantID, requestedBy, "", limit, offset)
+}
+
+func ListByKind(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, requestedBy domain.UserID, kind domain.WorkloadKind, limit, offset int) ([]domain.WorkloadRun, int64, error) {
 	if tx == nil || tenantID == "" || limit < 1 || limit > 100 || offset < 0 || offset > 1_000_000 {
 		return nil, 0, errors.New("transaction, Tenant ID, and valid Workload Run pagination are required")
 	}
+	if kind != "" && kind != domain.WorkloadJob && kind != domain.WorkloadAgent && kind != domain.WorkloadPreview {
+		return nil, 0, errors.New("invalid Workload Run kind")
+	}
 	var total int64
 	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM workload_runs
-		WHERE tenant_id = $1 AND ($2 = '' OR requested_by = $2)`, tenantID, requestedBy).Scan(&total); err != nil {
+		WHERE tenant_id = $1 AND ($2 = '' OR requested_by = $2) AND ($3 = '' OR kind = $3)`, tenantID, requestedBy, kind).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count Workload Runs: %w", err)
 	}
 	rows, err := tx.Query(ctx, `SELECT `+runColumns+` FROM workload_runs
-		WHERE tenant_id = $1 AND ($2 = '' OR requested_by = $2)
-		ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`, tenantID, requestedBy, limit, offset)
+		WHERE tenant_id = $1 AND ($2 = '' OR requested_by = $2) AND ($3 = '' OR kind = $3)
+		ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5`, tenantID, requestedBy, kind, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list Workload Runs: %w", err)
 	}
