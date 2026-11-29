@@ -11,10 +11,10 @@ React + TypeScript 7 + Vite の SPA。Bun をパッケージマネージャー�
 | ID | 優先度 | タスクと完了条件 | 依存 |
 | --- | --- | --- | --- |
 | FE-01 | implemented locally | Cognito access token と scope、同一オリジン API、ローカル Vite proxy、所属テナント一覧 API と画面選択を実装。PostgreSQL 統合テストと mock E2E で確認。実環境の callback、token 更新、logout と配信先の検証は未完了。 | — |
-| FE-02 | P0 | 完了。Router、QueryClient、型チェック、ビルド、テナント付きルート、404・エラー画面を用意。Bun と TypeScript 7 でビルド成功。 | — |
-| FE-03 | P0 | PKCE ログイン、元の画面への復帰、session storage、token 更新、同一オリジン API、401・403 表示、キャッシュ破棄、Cognito logout endpoint への遷移を追加。同時 refresh を共有しログアウト時に完了を待つ。callback の code と state は処理前にアドレスバーから除去。更新中のログアウトと未要求 callback の拒否を含む模擬 OIDC/API の E2E 15 件が通過。API 404/409 の安全な表示と再読み込みも確認。実 Cognito callback・token 更新・logout、API 配信設定での実動作検証は未完了。 | FE-01, FE-02 |
+| FE-02 | complete | Router、QueryClient、型チェック、ビルド、テナント付きルート、404・エラー画面を用意。Bun と TypeScript 7 でビルド成功。 | — |
+| FE-03 | implemented locally | PKCE ログイン、元の画面への復帰、session storage、token 更新、同一オリジン API、401・403 表示、キャッシュ破棄、Cognito logout endpoint への遷移を追加。同時 refresh を共有しログアウト時に完了を待つ。callback の code と state は処理前にアドレスバーから除去。更新中のログアウトと未要求 callback の拒否を含む模擬 OIDC/API の E2E 15 件が通過。API 404/409 の安全な表示と再読み込みも確認。実 Cognito callback・token 更新・logout、API 配信設定での実動作検証は未完了。 | FE-01, FE-02 |
 | FE-04 | implemented locally | 既存 Run 一覧・詳細・成果物メタデータを接続し、サーバー側 Agent 絞り込みと実行中の定期取得を追加。PostgreSQL/API 統合テストで種別別件数・不正種別・テナント分離を確認し、mock E2E でテナント切替と成果物表示を確認。実 Cognito を含む統合検証は未完了。 | FE-03 |
-| FE-05 | P0 | 完了。GitHub Installation と Factory 有効 Repository の選択、Task入力、Direct 既定値、Spec Kit 工程と YAML コピーを実装。API は Owner/Admin 権限を維持。Playwright で対象Repositoryの絞り込み・入力・コピー・直接URLを確認。 | FE-02 |
+| FE-05 | complete | GitHub Installation と Factory 有効 Repository の選択、Task入力、Direct 既定値、Spec Kit 工程と YAML コピーを実装。API は Owner/Admin 権限を維持。Playwright で対象Repositoryの絞り込み・入力・コピー・直接URLを確認。 | FE-02 |
 | FE-06 | blocked | 正式な Run 作成 endpoint は未実装。既存 `POST /workload-runs` は汎用 Job 作成専用で、既存 Agent Broker は `issue_comment` の処理済み delivery と Issue/Comment ID、task digest を必須とする。Task 100 の Agent 実行入口とWeb起点task保存・認可・冪等性を一貫して定義するまで、プレビューから作成を送らない。 | FE-03, FE-05、Task 100 item 10 |
 | FE-07 | blocked | Spec Kit の進捗・成果物・承認 API は未接続。承認対象 revision と成果物を表示し、サーバーが権限・revision を検証する契約が必要。Task 100 items 7–9 の Adapter・Checkpoint 復元契約が未成立。 | Task 100 items 7–9 |
 | FE-08 | implemented locally | CI に Bun の型チェック・ビルド、単体テスト、Playwright を追加。mock API で Run 閲覧・403/404/409・ローカルログアウト、直リンクと設定コピーを検証済み。ステージング配信と実環境でのテナント分離検証は外部環境がなく未完了。 | FE-03〜05 |
