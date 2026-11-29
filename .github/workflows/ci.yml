@@ -98,6 +98,20 @@ jobs:
           HAKO_JOB_SERVICES_PODMAN_TEST: "1"
         run: go test -tags=integration -p=1 -coverpkg=./... -coverprofile=coverage.out ./... -count=1
 
+  aws-emulator:
+    name: AWS Emulator integrations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test S3, SQS, and Secrets Manager adapters against AWS Emulator
+        env:
+          CONTAINER_ENGINE: docker
+        run: make test-aws-emulator
+
   terraform:
     name: Terraform checks
     runs-on: ubuntu-latest

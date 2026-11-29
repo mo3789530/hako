@@ -11,6 +11,8 @@
 - [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-boundな公開状態スナップショット契約とS3/Filesystem/Memoryの不変Store、DSQLのfenced reference adoptionを実装済み。Runtime発行bridge、GET API、承認/restart、UIはTask 100 Adapter契約待ちのためblocked。PostgreSQL統合テストは`HAKO_TEST_DATABASE_URL`未設定でskip。
 - [Task 103 — Web Console Workload Artifact Download](task-103-web-artifact-download.md): Control Plane設定origin→短期ticket→Resource Plane Gatewayのブラウザー配信、厳密なCORS、size/SHA-256検証、OpenAPI/UI/E2Eをローカル実装済み。AWSのSecret/origin/bucket/allowed-origin設定と実配信は未検証。
 
+- [AWS Emulator integration tests](../docs/aws-emulator-tests.md): バージョン固定の公式AWS Emulatorで、S3 Checkpoint、SQS結果Publisher、Secrets Manager adapterをローカルとCIで検証する任意ターゲット`make test-aws-emulator`を追加。IAM/実行基盤のAWS受入の代替ではない。
+
 - **Task 90 — AgentCore Runtime Coding Agent**：実行バックエンド追加の親タスク。全体状況は[Task 90](task-90-agentcore-coding-agent.md)を参照。
 - **次の依存タスク**：[91 — Runtime・作業領域](task-91-agent-runtime-and-workspace.md) → [92 — ハーネス・モデル](task-92-coding-agent-harness-model.md) および [93 — ソース・変更提案](task-93-agent-source-proposal-contract.md) → [94 — 検証・Terraform](task-94-coding-agent-verification-terraform.md) と [95 — 隔離・資格情報](task-95-agent-isolation-and-credentials.md) → [96 — 運用・E2E](task-96-agentcore-lifecycle-operations.md)。
 - その他の実装・AWS運用ゲートは下記の依存順キューを参照してください。完了済みタスクは[アーカイブ](archive/README.md)にあります。
