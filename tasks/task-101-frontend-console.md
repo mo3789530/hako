@@ -44,8 +44,8 @@ Workspace、Runner、管理設定は別フェーズで要件を整理する。
 | API-04 | Run 詳細 | `GET R` → Workload Run と成果物メタデータ。UI で使用する状態、日時、Subprocess、エラーコードの公開項目と旧データの既定値を確定する。 | 一覧/詳細へ接続済み。公開 DTO を確認 |
 | API-05 | 選択可能な構成を取得 | `GET T/coding-agent/capabilities?installation_id=…&repository_id=…` → 現在実行可能な Runtime・Agent・Subprocess の組み合わせと既定値。 | 実装済み。Owner/Admin認可、Repository Factory opt-in、モデルアクセス・approved credential、Tenant-owned GitHub integration、default-off実行フラグを検証。現在は `agentcore / hako-coding-agent / direct` だけを返し、UIにも実行可否を表示。未対応組合せは返さない。 |
 | API-06 | Coding Agent Run を作成 | `POST T/coding-agent/runs`。本体は installation/repository ID、commit SHA、task、runtime、agent、subprocess。 `Idempotency-Key` を受け、作成した Run ID と状態を返す。コミット形式・権限・組み合わせはサーバーが検証する。 | 実装済み。DirectのWeb起点taskを既存 Workload Run に保存し、task・Run・監査記録・Outboxを同一 transaction で作成。実PostgreSQL統合テストは `HAKO_TEST_DATABASE_URL` 未設定で未実行。 |
-| API-07 | 進捗と承認待ちを取得 | 提案 `GET R/subprocess` → 工程、状態、成果物 ID、承認 ID と revision。保存先の内部参照はサーバー側で解決する。 | Task 100 の Runtime 契約待ち |
-| API-08 | 承認・却下 | 提案 `POST R/subprocess/approvals/{approval_id}/decision`。decision と expected_revision を送り、更新後の状態を返す。古い revision は 409。承認と再開イベント登録をサーバー側で処理する。 | Task 100 の承認契約待ち |
+| API-07 | 進捗と承認待ちを取得 | 提案 `GET R/subprocess` → 工程、状態、成果物 ID、承認 ID と revision。保存先の内部参照はサーバー側で解決する。 | **未実装・blocked**。現状のAgentCore RuntimeはDirectのみ実行し、Spec Kit AdapterがないためSubprocess工程状態・承認情報の永続データ源がない。Task 100 item 7〜9でWorkflow/Checkpointの読み書き契約が成立してから実装する。 |
+| API-08 | 承認・却下 | 提案 `POST R/subprocess/approvals/{approval_id}/decision`。decision と expected_revision を送り、更新後の状態を返す。古い revision は 409。承認と再開イベント登録をサーバー側で処理する。 | **未実装・blocked**。対象approval ID/revisionを発行・保存するWorkflow状態と、権限検証後にRunを再開するAdapter/Outbox契約が未成立。Task 100 item 7〜9の後に実装する。 |
 | API-09 | キャンセル・成果物取得 | `POST R/cancel` と、構成で有効な場合の `POST R/artifacts/{artifact_id}/download-ticket`。 | キャンセルはRun詳細に接続済み。artifact ticket はBroker配信先のUI契約未成立のため未接続 |
 
 ### 契約の受け入れ条件
