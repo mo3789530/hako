@@ -17,8 +17,8 @@ React + TypeScript 7 + Vite の SPA。Bun をパッケージマネージャー�
 | FE-05 | complete | GitHub Installation と Factory 有効 Repository の選択、Task入力、Direct 既定値、Spec Kit 工程と YAML コピーを実装。API は Owner/Admin 権限を維持。Playwright で対象Repositoryの絞り込み・入力・コピー・直接URLを確認。 | FE-02 |
 | FE-06 | blocked | 正式な Run 作成 endpoint は未実装。既存 `POST /workload-runs` は汎用 Job 作成専用で、既存 Agent Broker は `issue_comment` の処理済み delivery と Issue/Comment ID、task digest を必須とする。Task 100 の Agent 実行入口とWeb起点task保存・認可・冪等性を一貫して定義するまで、プレビューから作成を送らない。 | FE-03, FE-05、Task 100 item 10 |
 | FE-07 | blocked | Spec Kit の進捗・成果物・承認 API は未接続。承認対象 revision と成果物を表示し、サーバーが権限・revision を検証する契約が必要。Task 100 items 7–9 の Adapter・Checkpoint 復元契約が未成立。 | Task 100 items 7–9 |
-| FE-08 | implemented locally | CI に Bun の型チェック・ビルド、単体テスト、Playwright を追加。mock API で Run 閲覧・403/404/409・ローカルログアウト、直リンクと設定コピーを検証済み。ステージング配信と実環境でのテナント分離検証は外部環境がなく未完了。 | FE-03〜05 |
-| FE-09 | implemented locally | 閲覧用 Kanban と一覧切替、ページ範囲、状態分類、Repository ID と詳細へのリンクを追加。Run 詳細から既存キャンセルAPIへ接続し、成功・revision conflictをE2Eで確認。成果物はメタデータ表示までで、ダウンロードAPI接続、実環境 API 検証、承認待ちの API-07 接続は未完了。 | FE-04、承認待ち表示は API-07 |
+| FE-08 | implemented locally | CI に Bun の型チェック・ビルド、単体テスト、Playwright を追加。mock API で Run 閲覧・403/404/409・ローカルログアウト、直リンクと設定コピーを検証済み。2026-11-29 に `go test ./...`、API 型生成チェック、frontend build/unit test、Playwright E2E 15件を再実行してすべて通過。ステージング配信と実環境でのテナント分離検証は外部環境がなく未完了。 | FE-03〜05 |
+| FE-09 | implemented locally | 閲覧用 Kanban と一覧切替、ページ範囲、状態分類、Repository ID と詳細へのリンクを追加。Run 詳細から既存キャンセルAPIへ接続し、成功・revision conflictをE2Eで確認。2026-11-29 の Playwright E2E 15件も通過。成果物はメタデータ表示までで、ダウンロードAPI接続、実環境 API 検証、承認待ちの API-07 接続は未完了。 | FE-04、承認待ち表示は API-07 |
 
 ## 認証調査メモ
 
