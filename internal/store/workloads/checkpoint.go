@@ -1,10 +1,14 @@
 package workloads
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +30,11 @@ type CheckpointAdoption struct {
 }
 
 var ErrCheckpointConflict = errors.New("Workload Checkpoint adoption conflicts with current Run")
+
+var (
+	subprocessSnapshotRefID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	subprocessSnapshotRefDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+)
 
 func ClaimCheckpointLease(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, runID domain.WorkloadRunID,
 	attemptID, owner string, generation, expectedRevision int64, now time.Time, ttl time.Duration) (int64, error) {
@@ -105,4 +114,108 @@ func AdoptCheckpoint(ctx context.Context, tx pgx.Tx, input CheckpointAdoption) e
 		return fmt.Errorf("enqueue adopted Workload Checkpoint: %w", err)
 	}
 	return nil
+}
+
+type SubprocessSnapshotAdoption struct {
+	TenantID         domain.TenantID
+	RunID            domain.WorkloadRunID
+	RunRevision      int64
+	SnapshotRevision int64
+	AttemptID        string
+	Generation       int64
+	Reference        string
+	LeaseOwner       string
+	Now              time.Time
+}
+
+// AdoptSubprocessSnapshot makes an immutable S3/Filesystem snapshot visible
+// only after it is written and validated. The DSQL revision, latest active
+// attempt and existing checkpoint lease fence adoption; the outbox notification
+// is committed atomically with the new reference.
+func AdoptSubprocessSnapshot(ctx context.Context, tx pgx.Tx, input SubprocessSnapshotAdoption) error {
+	if tx == nil || ctx == nil || input.TenantID == "" || input.RunID == "" || input.RunRevision < 1 || input.SnapshotRevision < 1 ||
+		input.AttemptID == "" || input.Generation < 1 || input.Reference == "" || input.LeaseOwner == "" || input.Now.IsZero() {
+		return ErrCheckpointConflict
+	}
+	ref, err := validateSubprocessSnapshotReference(input.Reference)
+	if err != nil || ref.TenantID != string(input.TenantID) || ref.RunID != string(input.RunID) || ref.AttemptID != input.AttemptID ||
+		ref.Generation != input.Generation || ref.Revision != input.SnapshotRevision {
+		return ErrCheckpointConflict
+	}
+	var currentAttempt string
+	var currentGeneration int64
+	var currentSubprocessType string
+	err = tx.QueryRow(ctx, `SELECT a.id,a.generation,r.subprocess_type FROM workload_run_attempts a
+		JOIN workload_runs r ON r.tenant_id=a.tenant_id AND r.id=a.workload_run_id
+		WHERE a.tenant_id=$1 AND a.workload_run_id=$2 AND r.revision=$3 AND r.desired_state='running'
+		AND r.state IN ('provisioning','running') AND a.state IN ('accepted','running')
+		AND r.checkpoint_lease_owner=$4 AND r.checkpoint_lease_expires_at>$5
+		AND NOT EXISTS (SELECT 1 FROM workload_run_attempts newer WHERE newer.tenant_id=a.tenant_id
+		AND newer.workload_run_id=a.workload_run_id AND newer.generation>a.generation)`,
+		input.TenantID, input.RunID, input.RunRevision, input.LeaseOwner, input.Now.UTC()).Scan(&currentAttempt, &currentGeneration, &currentSubprocessType)
+	if err != nil || currentAttempt != input.AttemptID || currentGeneration != input.Generation || currentSubprocessType != ref.SubprocessType {
+		return ErrCheckpointConflict
+	}
+	updated, err := tx.Exec(ctx, `UPDATE workload_runs SET subprocess_state_ref=$1,subprocess_state_revision=$2,
+		subprocess_state_attempt_id=$3,subprocess_state_generation=$4,checkpoint_lease_owner=NULL,
+		checkpoint_lease_expires_at=NULL,revision=revision+1,updated_at=$5
+		WHERE tenant_id=$6 AND id=$7 AND revision=$8 AND desired_state='running' AND state IN ('provisioning','running')
+		AND checkpoint_lease_owner=$9 AND checkpoint_lease_expires_at>$5
+		AND (subprocess_state_revision IS NULL OR subprocess_state_revision<$2)`,
+		input.Reference, input.SnapshotRevision, input.AttemptID, input.Generation, input.Now.UTC(), input.TenantID,
+		input.RunID, input.RunRevision, input.LeaseOwner)
+	if err != nil || updated.RowsAffected() != 1 {
+		return ErrCheckpointConflict
+	}
+	payload, err := json.Marshal(struct {
+		SchemaVersion    int                  `json:"schema_version"`
+		TenantID         domain.TenantID      `json:"tenant_id"`
+		WorkloadRunID    domain.WorkloadRunID `json:"workload_run_id"`
+		AttemptID        string               `json:"attempt_id"`
+		Generation       int64                `json:"generation"`
+		SnapshotRevision int64                `json:"snapshot_revision"`
+		SnapshotSHA256   string               `json:"snapshot_sha256"`
+	}{1, input.TenantID, input.RunID, input.AttemptID, input.Generation, input.SnapshotRevision, ref.SHA256})
+	if err != nil {
+		return err
+	}
+	eventID, err := idgen.New("evt_")
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,created_at,published_at,attempt)
+		VALUES($1,'workload_run',$2,'workload_run.subprocess_state_adopted',$3,$4,NULL,0)`,
+		eventID, input.RunID, string(payload), input.Now.UTC()); err != nil {
+		return fmt.Errorf("enqueue adopted Subprocess state: %w", err)
+	}
+	return nil
+}
+
+type subprocessSnapshotReference struct {
+	TenantID       string `json:"tenant_id"`
+	RunID          string `json:"run_id"`
+	AttemptID      string `json:"attempt_id"`
+	SubprocessType string `json:"subprocess_type"`
+	Generation     int64  `json:"generation"`
+	Revision       int64  `json:"revision"`
+	SHA256         string `json:"sha256"`
+}
+
+func validateSubprocessSnapshotReference(encoded string) (subprocessSnapshotReference, error) {
+	var ref subprocessSnapshotReference
+	if len(encoded) == 0 || len(encoded) > 4096 {
+		return ref, ErrCheckpointConflict
+	}
+	decoder := json.NewDecoder(bytes.NewBufferString(encoded))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&ref) != nil || decoder.Decode(new(any)) != io.EOF ||
+		!subprocessSnapshotRefID.MatchString(ref.TenantID) || !subprocessSnapshotRefID.MatchString(ref.RunID) ||
+		!subprocessSnapshotRefID.MatchString(ref.AttemptID) || (ref.SubprocessType != "direct" && ref.SubprocessType != "speckit") ||
+		ref.Generation < 1 || ref.Revision < 1 || !subprocessSnapshotRefDigest.MatchString(ref.SHA256) {
+		return subprocessSnapshotReference{}, ErrCheckpointConflict
+	}
+	if _, err := hex.DecodeString(ref.SHA256); err != nil {
+		return subprocessSnapshotReference{}, ErrCheckpointConflict
+	}
+	return ref, nil
 }

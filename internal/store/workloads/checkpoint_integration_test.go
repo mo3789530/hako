@@ -5,6 +5,7 @@ package workloads
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,5 +93,39 @@ func TestCheckpointLeaseAndAdoptionAreFencedAndAtomic(t *testing.T) {
 		return struct{}{}, AdoptCheckpoint(ctx, tx, input)
 	}); !errors.Is(err, ErrCheckpointConflict) {
 		t.Fatalf("stale adoption err=%v", err)
+	}
+	var stateLeaseRevision int64
+	if _, err := transaction.Within(ctx, pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
+		var err error
+		stateLeaseRevision, err = ClaimCheckpointLease(ctx, tx, "tenant_ckpt", "run_ckpt", "attempt_ckpt", "owner_state", 1, 3, now.Add(2*time.Second), time.Minute)
+		return struct{}{}, err
+	}); err != nil || stateLeaseRevision != 4 {
+		t.Fatalf("claim Subprocess state lease revision=%d err=%v", stateLeaseRevision, err)
+	}
+	stateReference := `{"tenant_id":"tenant_ckpt","run_id":"run_ckpt","attempt_id":"attempt_ckpt","subprocess_type":"speckit","generation":1,"revision":1,"sha256":"` + strings.Repeat("b", 64) + `"}`
+	stateAdoption := SubprocessSnapshotAdoption{TenantID: "tenant_ckpt", RunID: "run_ckpt", RunRevision: stateLeaseRevision,
+		SnapshotRevision: 1, AttemptID: "attempt_ckpt", Generation: 1, Reference: stateReference,
+		LeaseOwner: "owner_state", Now: now.Add(3 * time.Second)}
+	wrongAttemptState := stateAdoption
+	wrongAttemptState.AttemptID = "attempt_stale"
+	if _, err := transaction.Within(ctx, pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
+		return struct{}{}, AdoptSubprocessSnapshot(ctx, tx, wrongAttemptState)
+	}); !errors.Is(err, ErrCheckpointConflict) {
+		t.Fatalf("adopted Subprocess state from a stale attempt: %v", err)
+	}
+	if _, err := transaction.Within(ctx, pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
+		return struct{}{}, AdoptSubprocessSnapshot(ctx, tx, stateAdoption)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var stateRef string
+	var stateRevision int64
+	if err := pool.QueryRow(ctx, `SELECT subprocess_state_ref,subprocess_state_revision FROM workload_runs WHERE id='run_ckpt'`).
+		Scan(&stateRef, &stateRevision); err != nil || stateRef != stateReference || stateRevision != 1 {
+		t.Fatalf("adopted Subprocess state ref=%q revision=%d err=%v", stateRef, stateRevision, err)
+	}
+	var stateOutboxCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events WHERE aggregate_id='run_ckpt' AND event_type='workload_run.subprocess_state_adopted'`).Scan(&stateOutboxCount); err != nil || stateOutboxCount != 1 {
+		t.Fatalf("Subprocess state outbox count=%d err=%v", stateOutboxCount, err)
 	}
 }

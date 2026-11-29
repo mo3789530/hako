@@ -38,7 +38,7 @@ var (
 )
 
 const runColumns = `id, tenant_id, kind, COALESCE(requested_by, ''), COALESCE(github_installation_id, 0),
-COALESCE(correlation_id, ''), COALESCE(github_repository_id, 0), COALESCE(github_integration_id, ''), COALESCE(github_config_revision, 0), COALESCE(github_credential_generation, 0), COALESCE(commit_sha, ''), ref, trigger_event, trigger_branch, runtime_class, subprocess_type, subprocess_version, COALESCE(checkpoint_ref, ''), trust_level,
+COALESCE(correlation_id, ''), COALESCE(github_repository_id, 0), COALESCE(github_integration_id, ''), COALESCE(github_config_revision, 0), COALESCE(github_credential_generation, 0), COALESCE(commit_sha, ''), ref, trigger_event, trigger_branch, runtime_class, subprocess_type, subprocess_version, COALESCE(checkpoint_ref, ''), COALESCE(subprocess_state_ref, ''), COALESCE(subprocess_state_revision, 0), COALESCE(subprocess_state_attempt_id, ''), COALESCE(subprocess_state_generation, 0), trust_level,
 desired_state, state, COALESCE(resource_plane_id, ''), idempotency_key, request_hash, timeout_seconds,
 timeout_at, started_at, completed_at, COALESCE(error_code, ''), revision, created_at, updated_at`
 
@@ -737,7 +737,7 @@ func scanRun(row rowScanner) (domain.WorkloadRun, error) {
 	var run domain.WorkloadRun
 	var requestedBy, commitSHA, resourcePlaneID string
 	err := row.Scan(&run.ID, &run.TenantID, &run.Kind, &requestedBy, &run.GitHubInstallation, &run.CorrelationID,
-		&run.GitHubRepository, &run.GitHubIntegrationID, &run.GitHubConfigRevision, &run.GitHubCredentialGeneration, &commitSHA, &run.Ref, &run.TriggerEvent, &run.TriggerBranch, &run.RuntimeClass, &run.SubprocessType, &run.SubprocessVersion, &run.CheckpointRef, &run.TrustLevel, &run.DesiredState,
+		&run.GitHubRepository, &run.GitHubIntegrationID, &run.GitHubConfigRevision, &run.GitHubCredentialGeneration, &commitSHA, &run.Ref, &run.TriggerEvent, &run.TriggerBranch, &run.RuntimeClass, &run.SubprocessType, &run.SubprocessVersion, &run.CheckpointRef, &run.SubprocessStateRef, &run.SubprocessStateRevision, &run.SubprocessStateAttemptID, &run.SubprocessStateGeneration, &run.TrustLevel, &run.DesiredState,
 		&run.State, &resourcePlaneID, &run.IdempotencyKey, &run.RequestHash, &run.TimeoutSeconds, &run.TimeoutAt, &run.StartedAt,
 		&run.CompletedAt, &run.ErrorCode, &run.Revision, &run.CreatedAt, &run.UpdatedAt)
 	if err != nil {

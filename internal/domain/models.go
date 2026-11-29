@@ -300,6 +300,10 @@ type WorkloadRun struct {
 	SubprocessType             string                    `json:"subprocess_type"`
 	SubprocessVersion          string                    `json:"subprocess_version"`
 	CheckpointRef              string                    `json:"-"`
+	SubprocessStateRef         string                    `json:"-"`
+	SubprocessStateRevision    int64                     `json:"-"`
+	SubprocessStateAttemptID   string                    `json:"-"`
+	SubprocessStateGeneration  int64                     `json:"-"`
 	TrustLevel                 WorkloadTrustLevel        `json:"trust_level"`
 	DesiredState               WorkloadDesiredState      `json:"desired_state"`
 	State                      WorkloadRunState          `json:"state"`

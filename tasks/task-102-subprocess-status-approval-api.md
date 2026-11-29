@@ -28,14 +28,17 @@ publishes a supported state snapshot.
    authority for adopting the latest reference with Run/attempt fencing. Added
    fake-tested stores and tamper/identity checks in
    `internal/workloadagentcore/subprocess_snapshot_store.go` (2026-11-29).
-3. [blocked] Add the authenticated Resource Plane state publication/read
-   bridge. The Control Plane stores only the current snapshot reference/revision
-   and fences updates against the active Run revision and attempt. Blocked until
-   Task 100 item 7 defines a Runtime producer and checkpoint handoff.
+3. [partial] Persist the active snapshot reference/revision in DSQL with
+   Run/attempt fencing and a transactional outbox event. Added migration
+   `000196_workload_subprocess_state_ref.sql`, internal Workload Run fields, and
+   `AdoptSubprocessSnapshot` (2026-11-29). The authenticated Resource Plane
+   publisher/read bridge remains blocked until Task 100 item 7 defines a
+   Runtime producer and checkpoint handoff.
 4. [blocked] Implement `GET R/subprocess` with existing Run visibility, safe
    projection, `no-store`, and explicit unavailable behavior for unsupported
    Subprocesses. Add OpenAPI, TypeScript types, authorization and integration
-   tests. Blocked until item 3 provides an authorized state reader.
+   tests. Blocked until item 3's Resource Plane bridge provides an authorized
+   state reader.
 5. [blocked] Implement approval decision API with approver role checks, expected
    snapshot revision, idempotent decisions, and an atomic DSQL state/outbox
    update. Reject stale decisions with 409. No decision directly starts a
