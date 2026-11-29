@@ -69,6 +69,7 @@ type WorkspaceCreateConfig struct {
 	RuntimeClass                             string
 	Image                                    string
 	WorkloadRunsEnabled                      bool
+	CodingAgentRunsEnabled                   bool
 	WebhookWorkloadTriggersEnabled           bool
 	GitHubAppManagementEnabled               bool
 	GitHubAppProofVerifier                   TenantGitHubAppProofVerifier
@@ -329,6 +330,10 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	protected.GET("/v1/tenants/:tenant_id/github/installations/:installation_id/repositories", listGitHubRepositories(pool),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool),
 	)
+	protected.GET("/v1/tenants/:tenant_id/coding-agent/capabilities", getCodingAgentCapabilities(pool, workspaceConfig),
+		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
+	protected.POST("/v1/tenants/:tenant_id/coding-agent/runs", createCodingAgentRun(pool, workspaceConfig),
+		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	protected.GET("/v1/admin/resource-planes/:resource_plane_id/health", getResourcePlaneHealth(pool),
 		RequireScopes(auth.HakoAPIScope), RequireCognitoGroup("hako-admin"), HakoUserMiddleware(pool),
 	)

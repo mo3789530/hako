@@ -108,3 +108,33 @@ run "dispatcher_rejects_preview_queue_from_another_plane_region" {
 
   expect_failures = [var.resource_plane_manifest_json]
 }
+
+run "coding_agent_run_creation_remains_default_off" {
+  command = plan
+
+  variables {
+    aws_region           = "ap-northeast-1"
+    api_lambda_zip_path  = "variables.tf"
+    cognito_issuer_url   = "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_Example123"
+    cognito_user_pool_id = "ap-northeast-1_Example123"
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables["HAKO_CODING_AGENT_RUNS_ENABLED"] == "false"
+    error_message = "Coding Agent capability exposure must remain disabled by default."
+  }
+}
+
+run "coding_agent_run_creation_requires_workload_run_creation" {
+  command = plan
+
+  variables {
+    aws_region                       = "ap-northeast-1"
+    api_lambda_zip_path              = "variables.tf"
+    cognito_issuer_url               = "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_Example123"
+    cognito_user_pool_id             = "ap-northeast-1_Example123"
+    enable_coding_agent_run_creation = true
+  }
+
+  expect_failures = [var.enable_coding_agent_run_creation]
+}

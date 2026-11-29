@@ -152,7 +152,7 @@ func (p brokerAgentTaskProvider) ResolveAgentTask(ctx context.Context, command w
 		return workloadagent.AgentTask{}, err
 	}
 	return workloadagent.AgentTask{TenantID: string(record.TenantID), WorkloadRunID: string(record.WorkloadRunID),
-		IntegrationID: record.IntegrationID, DeliveryID: record.DeliveryID,
+		SourceType: record.SourceType, IntegrationID: record.IntegrationID, DeliveryID: record.DeliveryID,
 		InstallationID: record.InstallationID, RepositoryID: record.RepositoryID, IssueNumber: record.IssueNumber, CommentID: record.CommentID,
 		CommitSHA: record.CommitSHA, DefaultBranch: record.DefaultBranch, ContextSHA256: record.ContextSHA256,
 		Title: record.Title, Body: record.Body}, nil

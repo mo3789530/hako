@@ -15,12 +15,13 @@ import (
 	webhookstore "github.com/mo3789530/hako/internal/store/githubwebhook"
 )
 
-var ErrAgentTaskConflict = errors.New("Agent task context conflicts with its Issue delivery")
+var ErrAgentTaskConflict = errors.New("Agent task context conflicts with its authorized source")
 var agentIssueClaimIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{8,128}$`)
 
 type AgentTaskRecord struct {
 	TenantID       domain.TenantID
 	WorkloadRunID  domain.WorkloadRunID
+	SourceType     string
 	RequestedBy    domain.UserID `json:"-"`
 	IntegrationID  string
 	DeliveryID     string
@@ -50,6 +51,43 @@ func CreateOrGetFromClaimedIssueComment(ctx context.Context, tx pgx.Tx, integrat
 		return domain.WorkloadRun{}, false, ErrAgentTaskConflict
 	}
 	return createOrGetFromIssueComment(ctx, tx, integrationID, deliveryID, correlationID, claimID, issue, run)
+}
+
+// CreateOrGetFromWeb persists an explicitly authorized Console task as its
+// own task source. The synthetic delivery ID is run-scoped and is never joined
+// to the GitHub webhook inbox.
+func CreateOrGetFromWeb(ctx context.Context, tx pgx.Tx, task AgentTaskRecord, run domain.WorkloadRun) (domain.WorkloadRun, bool, error) {
+	if tx == nil || task.SourceType != "web" || task.RequestedBy == "" || task.InstallationID <= 0 || task.RepositoryID <= 0 ||
+		task.IssueNumber != 0 || task.CommentID != 0 || strings.TrimSpace(task.Title) == "" || len(task.Title) > 1024 ||
+		strings.TrimSpace(task.Body) == "" || len(task.Body) > 64<<10 || !commitSHAPattern.MatchString(task.CommitSHA) ||
+		task.DefaultBranch == "" || len(task.DefaultBranch) > 255 || strings.ContainsAny(task.DefaultBranch, "\\\r\n\x00") ||
+		run.Kind != domain.WorkloadAgent || run.TriggerEvent != "web" || run.TriggerBranch != task.DefaultBranch ||
+		run.RequestedBy != task.RequestedBy || run.GitHubInstallation != task.InstallationID || run.GitHubRepository != task.RepositoryID ||
+		run.CommitSHA != task.CommitSHA || run.ID == "" {
+		return domain.WorkloadRun{}, false, ErrAgentTaskConflict
+	}
+	stored, created, err := CreateOrGet(ctx, tx, run)
+	if err != nil {
+		return domain.WorkloadRun{}, false, err
+	}
+	if stored.Kind != domain.WorkloadAgent || stored.TriggerEvent != "web" || stored.TriggerBranch != task.DefaultBranch ||
+		stored.RequestedBy != task.RequestedBy || stored.GitHubInstallation != task.InstallationID || stored.GitHubRepository != task.RepositoryID ||
+		stored.CommitSHA != task.CommitSHA || stored.GitHubIntegrationID == "" {
+		return domain.WorkloadRun{}, false, ErrAgentTaskConflict
+	}
+	task.TenantID = stored.TenantID
+	task.WorkloadRunID = stored.ID
+	task.IntegrationID = stored.GitHubIntegrationID
+	task.DeliveryID = "web_" + string(stored.ID)
+	task.CreatedAt = stored.CreatedAt
+	task.ContextSHA256 = agenttask.SHA256(agenttask.Context{TenantID: string(task.TenantID), WorkloadRunID: string(task.WorkloadRunID),
+		IntegrationID: task.IntegrationID, DeliveryID: task.DeliveryID, InstallationID: task.InstallationID,
+		RepositoryID: task.RepositoryID, DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA,
+		Title: task.Title, Body: task.Body, SourceType: task.SourceType})
+	if err := insertOrVerifyAgentTask(ctx, tx, task); err != nil {
+		return domain.WorkloadRun{}, false, err
+	}
+	return stored, created, nil
 }
 
 func createOrGetFromIssueComment(ctx context.Context, tx pgx.Tx, integrationID, deliveryID, correlationID, claimID string,
@@ -107,13 +145,14 @@ func createOrGetFromIssueComment(ctx context.Context, tx pgx.Tx, integrationID, 
 		return domain.WorkloadRun{}, false, ErrAgentTaskConflict
 	}
 	task := AgentTaskRecord{TenantID: authorization.TenantID, WorkloadRunID: stored.ID, RequestedBy: domain.UserID(authorization.UserID), IntegrationID: integrationID, DeliveryID: deliveryID,
+		SourceType:     "issue_comment",
 		InstallationID: authorization.Installation, RepositoryID: authorization.Repository.GitHubID, IssueNumber: issue.IssueNumber,
 		CommentID: authorization.CommentID, DefaultBranch: issue.DefaultRef, CommitSHA: issue.CommitSHA, Title: issue.Title,
 		Body: issue.Body, CreatedAt: stored.CreatedAt}
 	task.ContextSHA256 = agenttask.SHA256(agenttask.Context{TenantID: string(task.TenantID), WorkloadRunID: string(task.WorkloadRunID),
 		IntegrationID: task.IntegrationID, DeliveryID: task.DeliveryID, InstallationID: task.InstallationID,
 		RepositoryID: task.RepositoryID, IssueNumber: task.IssueNumber, CommentID: task.CommentID,
-		DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA, Title: task.Title, Body: task.Body})
+		DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA, Title: task.Title, Body: task.Body, SourceType: task.SourceType})
 	if err := insertOrVerifyAgentTask(ctx, tx, task); err != nil {
 		return domain.WorkloadRun{}, false, err
 	}
@@ -122,9 +161,9 @@ func createOrGetFromIssueComment(ctx context.Context, tx pgx.Tx, integrationID, 
 
 func insertOrVerifyAgentTask(ctx context.Context, tx pgx.Tx, task AgentTaskRecord) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO workload_agent_tasks
-		(tenant_id,workload_run_id,requested_by,integration_id,delivery_id,installation_id,repository_id,issue_number,comment_id,default_branch,commit_sha,issue_title,issue_body,context_sha256,created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT DO NOTHING`,
-		task.TenantID, task.WorkloadRunID, task.RequestedBy, task.IntegrationID, task.DeliveryID, task.InstallationID, task.RepositoryID, task.IssueNumber,
+		(tenant_id,workload_run_id,source_type,requested_by,integration_id,delivery_id,installation_id,repository_id,issue_number,comment_id,default_branch,commit_sha,issue_title,issue_body,context_sha256,created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT DO NOTHING`,
+		task.TenantID, task.WorkloadRunID, task.SourceType, task.RequestedBy, task.IntegrationID, task.DeliveryID, task.InstallationID, task.RepositoryID, task.IssueNumber,
 		task.CommentID, task.DefaultBranch, task.CommitSHA, task.Title, task.Body, task.ContextSHA256, task.CreatedAt.UTC()); err != nil {
 		return fmt.Errorf("persist Agent task context: %w", err)
 	}
@@ -132,7 +171,7 @@ func insertOrVerifyAgentTask(ctx context.Context, tx pgx.Tx, task AgentTaskRecor
 	if err != nil {
 		return err
 	}
-	if stored.RequestedBy != task.RequestedBy || stored.IntegrationID != task.IntegrationID || stored.DeliveryID != task.DeliveryID || stored.InstallationID != task.InstallationID ||
+	if stored.SourceType != task.SourceType || stored.RequestedBy != task.RequestedBy || stored.IntegrationID != task.IntegrationID || stored.DeliveryID != task.DeliveryID || stored.InstallationID != task.InstallationID ||
 		stored.RepositoryID != task.RepositoryID || stored.IssueNumber != task.IssueNumber || stored.CommentID != task.CommentID ||
 		stored.DefaultBranch != task.DefaultBranch || stored.CommitSHA != task.CommitSHA || stored.Title != task.Title ||
 		stored.Body != task.Body || stored.ContextSHA256 != task.ContextSHA256 {
@@ -143,9 +182,9 @@ func insertOrVerifyAgentTask(ctx context.Context, tx pgx.Tx, task AgentTaskRecor
 
 func getAgentTask(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, runID domain.WorkloadRunID) (AgentTaskRecord, error) {
 	var result AgentTaskRecord
-	err := tx.QueryRow(ctx, `SELECT tenant_id,workload_run_id,requested_by,integration_id,delivery_id,installation_id,repository_id,issue_number,comment_id,
+	err := tx.QueryRow(ctx, `SELECT tenant_id,workload_run_id,source_type,requested_by,integration_id,delivery_id,installation_id,repository_id,issue_number,comment_id,
 		default_branch,commit_sha,issue_title,issue_body,context_sha256,created_at FROM workload_agent_tasks WHERE tenant_id=$1 AND workload_run_id=$2`, tenantID, runID).
-		Scan(&result.TenantID, &result.WorkloadRunID, &result.RequestedBy, &result.IntegrationID, &result.DeliveryID, &result.InstallationID, &result.RepositoryID,
+		Scan(&result.TenantID, &result.WorkloadRunID, &result.SourceType, &result.RequestedBy, &result.IntegrationID, &result.DeliveryID, &result.InstallationID, &result.RepositoryID,
 			&result.IssueNumber, &result.CommentID, &result.DefaultBranch, &result.CommitSHA, &result.Title, &result.Body, &result.ContextSHA256, &result.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskRecord{}, ErrNotFound

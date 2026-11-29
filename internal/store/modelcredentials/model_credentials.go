@@ -156,7 +156,7 @@ func ResolveForAgentRun(ctx context.Context, tx pgx.Tx, identity AgentRunIdentit
 		FROM workload_runs wr
 		JOIN workload_run_attempts a ON a.tenant_id=wr.tenant_id AND a.workload_run_id=wr.id
 		JOIN workload_agent_tasks task ON task.tenant_id=wr.tenant_id AND task.workload_run_id=wr.id
-		JOIN github_webhook_deliveries delivery ON delivery.integration_id=task.integration_id AND delivery.delivery_id=task.delivery_id
+		LEFT JOIN github_webhook_deliveries delivery ON task.source_type='issue_comment' AND delivery.integration_id=task.integration_id AND delivery.delivery_id=task.delivery_id
 		JOIN tenant_github_integrations integration ON integration.tenant_id=wr.tenant_id AND integration.id=wr.github_integration_id
 		JOIN github_app_registrations registration ON registration.id=integration.app_registration_id AND registration.github_app_id=integration.github_app_id
 		JOIN github_credential_bindings github_credential ON github_credential.tenant_id=integration.tenant_id AND github_credential.id=integration.credential_binding_id
@@ -169,11 +169,11 @@ func ResolveForAgentRun(ctx context.Context, tx pgx.Tx, identity AgentRunIdentit
 		  AND repository.github_repository_id=wr.github_repository_id
 		JOIN tenant_members membership ON membership.tenant_id=wr.tenant_id AND membership.user_id=task.requested_by
 		JOIN tenant_model_credentials c ON c.tenant_id=wr.tenant_id AND c.provider='anthropic' AND c.purpose='native_agent' AND c.status='active'
-		  AND c.created_at<=delivery.received_at
+		  AND ((task.source_type='issue_comment' AND c.created_at<=delivery.received_at) OR (task.source_type='web' AND c.created_at<=wr.created_at))
 		JOIN tenant_model_credential_bindings b ON b.tenant_id=c.tenant_id AND b.id=c.binding_id AND b.provider=c.provider
 		  AND b.purpose=c.purpose AND b.status='approved'
 		WHERE wr.tenant_id=$1 AND wr.id=$2 AND a.id=$3 AND a.generation=$4
-		  AND wr.kind='agent' AND wr.trigger_event='issue_comment' AND wr.desired_state='running'
+		  AND wr.kind='agent' AND ((task.source_type='issue_comment' AND wr.trigger_event='issue_comment') OR (task.source_type='web' AND wr.trigger_event='web')) AND wr.desired_state='running'
 		  AND wr.state IN ('provisioning','running') AND a.state IN ('dispatch_pending','accepted','running')
 		  AND wr.timeout_at>$5 AND wr.resource_plane_id=$6 AND a.resource_plane_id=$6
 		  AND wr.github_integration_id=task.integration_id AND wr.github_installation_id=task.installation_id
@@ -182,9 +182,10 @@ func ResolveForAgentRun(ctx context.Context, tx pgx.Tx, identity AgentRunIdentit
 		  AND integration.credential_generation=wr.github_credential_generation
 		  AND registration.mode='tenant_owned' AND registration.owner_tenant_id=wr.tenant_id
 		  AND github_credential.status='approved' AND installation.status='active' AND installation.suspended_at IS NULL
-		  AND repository.factory_enabled=TRUE AND repository.factory_enabled_at<=delivery.received_at
-		  AND repository.agent_model_access_enabled=TRUE AND repository.agent_model_access_enabled_at<=delivery.received_at
-		  AND delivery.processing_status='processed' AND delivery.credential_generation=integration.credential_generation
+		  AND repository.factory_enabled=TRUE AND repository.agent_model_access_enabled=TRUE
+		  AND ((task.source_type='issue_comment' AND repository.factory_enabled_at<=delivery.received_at AND repository.agent_model_access_enabled_at<=delivery.received_at
+		        AND delivery.processing_status='processed' AND delivery.credential_generation=integration.credential_generation) OR
+		       (task.source_type='web' AND repository.factory_enabled_at<=wr.created_at AND repository.agent_model_access_enabled_at<=wr.created_at))
 		  AND NOT EXISTS (SELECT 1 FROM workload_run_attempts newer WHERE newer.tenant_id=a.tenant_id
 		    AND newer.workload_run_id=a.workload_run_id AND newer.generation>a.generation)`,
 		identity.TenantID, identity.WorkloadRunID, identity.AttemptID, identity.Generation, now.UTC(), identity.ResourcePlaneID).

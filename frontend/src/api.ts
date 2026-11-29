@@ -19,15 +19,18 @@ export async function getAPI<T>(path: string, signal: AbortSignal): Promise<T> {
   return requestAPI<T>(path, signal, 'GET')
 }
 
-export async function postAPI<T>(path: string): Promise<T> {
-  return requestAPI<T>(path, undefined, 'POST')
+export async function postAPI<T>(path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
+	return requestAPI<T>(path, undefined, 'POST', body, idempotencyKey)
 }
 
-async function requestAPI<T>(path: string, signal: AbortSignal | undefined, method: 'GET' | 'POST'): Promise<T> {
+async function requestAPI<T>(path: string, signal: AbortSignal | undefined, method: 'GET' | 'POST', body?: unknown, idempotencyKey?: string): Promise<T> {
   const token = await accessToken()
   if (!token) throw new APIError(401)
   signal?.throwIfAborted()
-  const response = await fetch(path, { method, signal, headers: { Authorization: `Bearer ${token}` } })
+	const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+	if (body !== undefined) headers['Content-Type'] = 'application/json'
+	if (idempotencyKey !== undefined) headers['Idempotency-Key'] = idempotencyKey
+	const response = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   if (!response.ok) {
     let code: string | undefined
     try {

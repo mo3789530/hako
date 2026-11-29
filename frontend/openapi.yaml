@@ -87,6 +87,81 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/coding-agent/capabilities:
+    get:
+      operationId: getCodingAgentCapabilities
+      summary: Report runnable Coding Agent combinations for an opted-in repository
+      description: Requires Tenant Owner or Admin membership. Only currently executable combinations are returned; a disabled response includes no runnable combinations.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: installation_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: repository_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Supported runtime, agent, and subprocess combinations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodingAgentCapabilities'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/coding-agent/runs:
+    post:
+      operationId: createCodingAgentRun
+      summary: Create an Agent Run from an authorized Web Console task
+      description: Requires Tenant Owner or Admin membership, an enabled Factory Repository and native Agent model credential, and the default-off Agent Run feature gate. Only the currently supported AgentCore/Hako/Direct combination is accepted.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodingAgentRunCreateRequest'
+      responses:
+        '202':
+          description: Agent Run accepted for scheduling
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadRun'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Repository capability or idempotency conflict
+        '503':
+          description: Coding Agent Run creation is disabled
+        '500':
+          $ref: '#/components/responses/ServerError'
   /v1/tenants/{tenant_id}/workload-runs:
     get:
       operationId: listWorkloadRuns
@@ -319,6 +394,65 @@ components:
         synchronized_at:
           type: string
           format: date-time
+    CodingAgentCombination:
+      type: object
+      additionalProperties: false
+      required: [runtime, agent, subprocess]
+      properties:
+        runtime:
+          type: string
+          enum: [agentcore]
+        agent:
+          type: string
+          enum: [hako-coding-agent]
+        subprocess:
+          type: string
+          enum: [direct]
+    CodingAgentCapabilities:
+      type: object
+      additionalProperties: false
+      required: [enabled, supported_combinations]
+      properties:
+        enabled:
+          type: boolean
+        reason:
+          type: string
+          enum: [agent_runs_disabled, repository_factory_disabled, agent_model_access_unavailable, github_integration_unavailable]
+        supported_combinations:
+          type: array
+          items:
+            $ref: '#/components/schemas/CodingAgentCombination'
+        defaults:
+          $ref: '#/components/schemas/CodingAgentCombination'
+    CodingAgentRunCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [github_installation_id, github_repository_id, commit_sha, task, runtime, agent, subprocess]
+      properties:
+        github_installation_id:
+          type: integer
+          format: int64
+          minimum: 1
+        github_repository_id:
+          type: integer
+          format: int64
+          minimum: 1
+        commit_sha:
+          type: string
+          pattern: '^[0-9a-f]{40}$'
+        task:
+          type: string
+          minLength: 1
+          maxLength: 65536
+        runtime:
+          type: string
+          enum: [agentcore]
+        agent:
+          type: string
+          enum: [hako-coding-agent]
+        subprocess:
+          type: string
+          enum: [direct]
     WorkloadKind:
       type: string
       enum: [job, agent, preview]

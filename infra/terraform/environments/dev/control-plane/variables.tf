@@ -198,6 +198,12 @@ variable "enable_workload_run_creation" {
   default     = false
 }
 
+variable "enable_coding_agent_run_creation" {
+  description = "Expose Coding Agent capabilities only after the AgentCore Worker, Runtime, Broker task resolver, and model credential path are deployed and reviewed."
+  type        = bool
+  default     = false
+}
+
 variable "enable_webhook_workload_triggers" {
   description = "Create untrusted verification Jobs from opted-in repository push/pull_request events. Requires webhook processor, workload runs, Checks delivery, and Dispatcher."
   type        = bool

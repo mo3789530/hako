@@ -201,7 +201,7 @@ func validExecutionMetadata(m ControlPlaneExecutionMetadata, now time.Time) bool
 	}
 	if (m.TriggerEvent == "") != (m.TriggerBranch == "") ||
 		(kind == domain.WorkloadJob && m.TriggerEvent != "" && m.TriggerEvent != "push" && m.TriggerEvent != "pull_request") ||
-		(kind == domain.WorkloadAgent && m.TriggerEvent != "issue_comment") ||
+		(kind == domain.WorkloadAgent && m.TriggerEvent != "issue_comment" && m.TriggerEvent != "web") ||
 		len(m.TriggerBranch) > 255 || strings.Contains(m.TriggerBranch, "..") ||
 		strings.Contains(m.TriggerBranch, "//") || strings.HasSuffix(m.TriggerBranch, "/") || strings.HasSuffix(m.TriggerBranch, ".") || strings.Contains(m.TriggerBranch, "@{") {
 		return false

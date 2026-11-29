@@ -68,6 +68,7 @@ func bytesContainNUL(value []byte) bool {
 type AgentTask struct {
 	TenantID       string `json:"tenant_id"`
 	WorkloadRunID  string `json:"workload_run_id"`
+	SourceType     string `json:"source_type,omitempty"`
 	IntegrationID  string `json:"integration_id"`
 	DeliveryID     string `json:"delivery_id"`
 	InstallationID int64  `json:"installation_id"`
@@ -82,9 +83,16 @@ type AgentTask struct {
 }
 
 func ValidateAgentTask(task AgentTask, identity Identity, commitSHA string) bool {
+	sourceType := task.SourceType
+	if sourceType == "" {
+		sourceType = "issue_comment" // v1/v2 task payload compatibility
+	}
 	if !agentTaskIDPattern.MatchString(task.TenantID) || !agentTaskIDPattern.MatchString(task.WorkloadRunID) ||
 		!agentTaskIDPattern.MatchString(task.IntegrationID) || len(task.DeliveryID) < 16 || len(task.DeliveryID) > 128 ||
-		task.InstallationID <= 0 || task.RepositoryID <= 0 || task.IssueNumber <= 0 || task.CommentID <= 0 ||
+		task.InstallationID <= 0 || task.RepositoryID <= 0 ||
+		(sourceType == "issue_comment" && (task.IssueNumber <= 0 || task.CommentID <= 0)) ||
+		(sourceType == "web" && (task.IssueNumber != 0 || task.CommentID != 0 || task.DeliveryID != "web_"+task.WorkloadRunID)) ||
+		(sourceType != "issue_comment" && sourceType != "web") ||
 		task.DefaultBranch == "" || len(task.DefaultBranch) > 255 || strings.ContainsAny(task.DefaultBranch, "\\\r\n\x00") ||
 		!agentTaskCommitPattern.MatchString(task.CommitSHA) || task.CommitSHA != commitSHA ||
 		task.Title == "" || len(task.Title) > 1024 || len(task.Body) > 64<<10 || !agentTaskDigestPattern.MatchString(task.ContextSHA256) ||
@@ -103,10 +111,14 @@ func ValidateAgentTask(task AgentTask, identity Identity, commitSHA string) bool
 // excluding only the hash itself. JSON struct field order provides a stable
 // encoding across the Control Plane, Worker, and guest.
 func AgentTaskContextSHA256(task AgentTask) string {
+	sourceType := task.SourceType
+	if sourceType == "" {
+		sourceType = "issue_comment"
+	}
 	return agenttask.SHA256(agenttask.Context{TenantID: task.TenantID, WorkloadRunID: task.WorkloadRunID,
 		IntegrationID: task.IntegrationID, DeliveryID: task.DeliveryID, InstallationID: task.InstallationID,
 		RepositoryID: task.RepositoryID, IssueNumber: task.IssueNumber, CommentID: task.CommentID,
-		DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA, Title: task.Title, Body: task.Body})
+		DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA, Title: task.Title, Body: task.Body, SourceType: sourceType})
 }
 
 type StatusResponse struct {

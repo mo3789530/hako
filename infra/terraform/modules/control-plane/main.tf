@@ -985,6 +985,7 @@ resource "aws_lambda_function" "api" {
       HAKO_DEFAULT_WORKSPACE_IMAGE                     = var.default_workspace_image
       HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS             = var.default_workspace_runtime_class
       HAKO_WORKLOAD_RUNS_ENABLED                       = tostring(var.enable_workload_run_creation)
+      HAKO_CODING_AGENT_RUNS_ENABLED                   = tostring(var.enable_coding_agent_run_creation)
       HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED           = tostring(var.enable_webhook_workload_triggers)
       HAKO_GITHUB_APP_MANAGEMENT_ENABLED               = tostring(var.enable_webhook_workload_triggers)
       HAKO_GITHUB_WEBHOOK_SECRET_ARN                   = var.github_webhook_secret_arn
@@ -1042,6 +1043,7 @@ resource "aws_lambda_function" "api_image" {
       HAKO_DEFAULT_WORKSPACE_IMAGE                     = var.default_workspace_image
       HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS             = var.default_workspace_runtime_class
       HAKO_WORKLOAD_RUNS_ENABLED                       = tostring(var.enable_workload_run_creation)
+      HAKO_CODING_AGENT_RUNS_ENABLED                   = tostring(var.enable_coding_agent_run_creation)
       HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED           = tostring(var.enable_webhook_workload_triggers)
       HAKO_GITHUB_APP_MANAGEMENT_ENABLED               = tostring(var.enable_webhook_workload_triggers)
       HAKO_API_HTTP_MODE                               = "true"

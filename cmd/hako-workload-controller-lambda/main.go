@@ -294,7 +294,7 @@ func (p brokerAgentTaskProvider) ResolveAgentTask(ctx context.Context, id worklo
 		return workloadagent.AgentTask{}, errors.New("Agent task broker resolution failed")
 	}
 	return workloadagent.AgentTask{TenantID: string(record.TenantID), WorkloadRunID: string(record.WorkloadRunID),
-		IntegrationID: record.IntegrationID, DeliveryID: record.DeliveryID, InstallationID: record.InstallationID,
+		SourceType: record.SourceType, IntegrationID: record.IntegrationID, DeliveryID: record.DeliveryID, InstallationID: record.InstallationID,
 		RepositoryID: record.RepositoryID, IssueNumber: record.IssueNumber, CommentID: record.CommentID,
 		DefaultBranch: record.DefaultBranch, CommitSHA: record.CommitSHA, Title: record.Title, Body: record.Body,
 		ContextSHA256: record.ContextSHA256}, nil

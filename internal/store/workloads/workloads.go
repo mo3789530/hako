@@ -336,7 +336,8 @@ func validateRun(run domain.WorkloadRun) error {
 		return errors.New("Workload Run runtime class or ref exceeds its limit")
 	}
 	if (run.TriggerEvent == "") != (run.TriggerBranch == "") ||
-		(run.TriggerEvent != "" && run.TriggerEvent != "push" && run.TriggerEvent != "pull_request" && run.TriggerEvent != "issue_comment") ||
+		(run.TriggerEvent != "" && run.TriggerEvent != "push" && run.TriggerEvent != "pull_request" && run.TriggerEvent != "issue_comment" && run.TriggerEvent != "web") ||
+		(run.TriggerEvent == "web" && run.Kind != domain.WorkloadAgent) ||
 		!validTriggerBranch(run.TriggerBranch) {
 		return errors.New("Workload Run trigger event or branch is invalid")
 	}

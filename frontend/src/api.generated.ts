@@ -61,6 +61,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant_id}/coding-agent/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report runnable Coding Agent combinations for an opted-in repository
+         * @description Requires Tenant Owner or Admin membership. Only currently executable combinations are returned; a disabled response includes no runnable combinations.
+         */
+        get: operations["getCodingAgentCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/coding-agent/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an Agent Run from an authorized Web Console task
+         * @description Requires Tenant Owner or Admin membership, an enabled Factory Repository and native Agent model credential, and the default-off Agent Run feature gate. Only the currently supported AgentCore/Hako/Direct combination is accepted.
+         */
+        post: operations["createCodingAgentRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant_id}/workload-runs": {
         parameters: {
             query?: never;
@@ -164,6 +204,35 @@ export interface components {
             actions_runner_enabled_at?: string;
             /** Format: date-time */
             synchronized_at: string;
+        };
+        CodingAgentCombination: {
+            /** @enum {string} */
+            runtime: "agentcore";
+            /** @enum {string} */
+            agent: "hako-coding-agent";
+            /** @enum {string} */
+            subprocess: "direct";
+        };
+        CodingAgentCapabilities: {
+            enabled: boolean;
+            /** @enum {string} */
+            reason?: "agent_runs_disabled" | "repository_factory_disabled" | "agent_model_access_unavailable" | "github_integration_unavailable";
+            supported_combinations: components["schemas"]["CodingAgentCombination"][];
+            defaults?: components["schemas"]["CodingAgentCombination"];
+        };
+        CodingAgentRunCreateRequest: {
+            /** Format: int64 */
+            github_installation_id: number;
+            /** Format: int64 */
+            github_repository_id: number;
+            commit_sha: string;
+            task: string;
+            /** @enum {string} */
+            runtime: "agentcore";
+            /** @enum {string} */
+            agent: "hako-coding-agent";
+            /** @enum {string} */
+            subprocess: "direct";
         };
         /** @enum {string} */
         WorkloadKind: "job" | "agent" | "preview";
@@ -380,6 +449,81 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["ServerError"];
+        };
+    };
+    getCodingAgentCapabilities: {
+        parameters: {
+            query: {
+                installation_id: number;
+                repository_id: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Supported runtime, agent, and subprocess combinations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodingAgentCapabilities"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    createCodingAgentRun: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodingAgentRunCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Agent Run accepted for scheduling */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkloadRun"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Repository capability or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["ServerError"];
+            /** @description Coding Agent Run creation is disabled */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listWorkloadRuns: {

@@ -138,6 +138,16 @@ there is not yet a deployed consumer/runtime executor, so Runs would remain
 pending in the scheduler queue. Keep the setting disabled until that consumer
 is deployed and monitored.
 
+The Coding Agent Console capability endpoint is separately gated by
+`HAKO_CODING_AGENT_RUNS_ENABLED` / Terraform's
+`enable_coding_agent_run_creation`, both default-off. It additionally requires
+generic Workload Run creation, a factory-enabled Repository, enabled native
+Agent model access, and an active approved model credential. Keep the Agent
+gate disabled until the AgentCore Worker/Runtime, Broker task resolver, and
+credential path are deployed and reviewed. When enabled, the endpoint reports
+only the implemented `agentcore / hako-coding-agent / direct` combination;
+Spec Kit, Claude Code, Codex, and Lambda MicroVM are not advertised as runnable.
+
 The CLI mirrors these routes as `hako workload create --tenant <id>
 --installation <id> --repository <id> --commit <sha> [--ref <ref>]
 [--timeout-seconds <seconds>] [--idempotency-key <key>]`,

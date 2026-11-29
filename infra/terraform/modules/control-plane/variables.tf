@@ -820,6 +820,17 @@ variable "enable_workload_run_creation" {
   }
 }
 
+variable "enable_coding_agent_run_creation" {
+  description = "Expose runnable Coding Agent capabilities only after the AgentCore Worker, Runtime, Broker task resolver, and model credential path are deployed and reviewed. This is separate from generic Workload Run creation."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_coding_agent_run_creation || var.enable_workload_run_creation
+    error_message = "Coding Agent Run creation requires Workload Run creation and its scheduler path to be enabled."
+  }
+}
+
 variable "enable_webhook_workload_triggers" {
   description = "Opt in to per-repository push/pull_request verification Jobs; requires the webhook processor, Workload Runs, Checks delivery, and Dispatcher."
   type        = bool

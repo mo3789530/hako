@@ -32,6 +32,7 @@ module "control_plane" {
   enable_outbox_dispatcher                        = var.enable_outbox_dispatcher
   enable_github_checks_delivery                   = var.enable_github_checks_delivery
   enable_workload_run_creation                    = var.enable_workload_run_creation
+  enable_coding_agent_run_creation                = var.enable_coding_agent_run_creation
   enable_webhook_workload_triggers                = var.enable_webhook_workload_triggers
   github_checks_queue_visibility_timeout_seconds  = var.github_checks_queue_visibility_timeout_seconds
   github_checks_queue_age_alarm_threshold_seconds = var.github_checks_queue_age_alarm_threshold_seconds

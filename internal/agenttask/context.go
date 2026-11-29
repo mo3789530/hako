@@ -21,9 +21,15 @@ type Context struct {
 	CommitSHA      string `json:"commit_sha"`
 	Title          string `json:"title"`
 	Body           string `json:"body"`
+	SourceType     string `json:"source_type,omitempty"`
 }
 
 func SHA256(value Context) string {
+	// Preserve the digest of pre-source-type Issue tasks while naming their
+	// source explicitly in storage and over the private agent protocol.
+	if value.SourceType == "issue_comment" {
+		value.SourceType = ""
+	}
 	payload, _ := json.Marshal(value)
 	hash := sha256.Sum256(payload)
 	return hex.EncodeToString(hash[:])

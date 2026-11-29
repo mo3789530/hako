@@ -32,3 +32,20 @@ func TestSHA256BindsEveryTaskFieldAndIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+func TestIssueCommentSourceRemainsDigestCompatibleAndWebSourceIsBound(t *testing.T) {
+	base := Context{TenantID: "tenant_1", WorkloadRunID: "run_1", IntegrationID: "integration_1",
+		DeliveryID: "delivery-12345678", InstallationID: 2, RepositoryID: 3, IssueNumber: 4, CommentID: 5,
+		DefaultBranch: "main", CommitSHA: "abc", Title: "Task", Body: "Details"}
+	if SHA256(base) != SHA256(Context{TenantID: base.TenantID, WorkloadRunID: base.WorkloadRunID,
+		IntegrationID: base.IntegrationID, DeliveryID: base.DeliveryID, InstallationID: base.InstallationID,
+		RepositoryID: base.RepositoryID, IssueNumber: base.IssueNumber, CommentID: base.CommentID,
+		DefaultBranch: base.DefaultBranch, CommitSHA: base.CommitSHA, Title: base.Title, Body: base.Body, SourceType: "issue_comment"}) {
+		t.Fatal("adding the explicit legacy source changed an Issue task digest")
+	}
+	web := base
+	web.SourceType = "web"
+	if SHA256(web) == SHA256(base) {
+		t.Fatal("Web task source was not bound by the digest")
+	}
+}

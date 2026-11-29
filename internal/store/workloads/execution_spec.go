@@ -78,7 +78,7 @@ func ResolveExecutionMetadata(ctx context.Context, tx pgx.Tx, resourcePlaneID do
 		WHERE wr.tenant_id = $1 AND wr.id = $2 AND a.id = $3 AND a.generation = $4
 		  AND wr.resource_plane_id = $5 AND a.resource_plane_id = $5
 		  AND ((wr.kind='job' AND (wr.trigger_event='' OR wr.trigger_event IN ('push','pull_request'))) OR
-		       (wr.kind='agent' AND wr.trigger_event='issue_comment'))
+		       (wr.kind='agent' AND wr.trigger_event IN ('issue_comment','web')))
 		  AND (wr.kind <> 'agent' OR wr.github_integration_id IS NOT NULL)
 		  AND wr.desired_state = 'running' AND wr.state IN ('provisioning', 'running')
 		  AND a.state IN ('dispatch_pending', 'accepted', 'running')

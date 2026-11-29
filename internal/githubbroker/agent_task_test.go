@@ -34,6 +34,29 @@ func validAgentTaskIdentityFixture() AgentTaskIdentity {
 		AttemptID: "attempt_agent", Generation: 1, ResourcePlaneID: "rp-tokyo-01"}
 }
 
+func TestAgentTaskPayloadSupportsWebSourceWithoutIssueDelivery(t *testing.T) {
+	task := validAgentTaskFixture()
+	task.SourceType = "web"
+	task.DeliveryID = "web_" + string(task.WorkloadRunID)
+	task.IssueNumber = 0
+	task.CommentID = 0
+	task.ContextSHA256 = agenttask.SHA256(agenttask.Context{TenantID: string(task.TenantID), WorkloadRunID: string(task.WorkloadRunID),
+		IntegrationID: task.IntegrationID, DeliveryID: task.DeliveryID, InstallationID: task.InstallationID,
+		RepositoryID: task.RepositoryID, DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA,
+		Title: task.Title, Body: task.Body, SourceType: task.SourceType})
+	if !validAgentTaskPayload(task, validAgentTaskIdentityFixture()) {
+		t.Fatalf("valid Web task payload rejected: %+v", task)
+	}
+	task.CommentID = 20
+	task.ContextSHA256 = agenttask.SHA256(agenttask.Context{TenantID: string(task.TenantID), WorkloadRunID: string(task.WorkloadRunID),
+		IntegrationID: task.IntegrationID, DeliveryID: task.DeliveryID, InstallationID: task.InstallationID,
+		RepositoryID: task.RepositoryID, CommentID: task.CommentID, DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA,
+		Title: task.Title, Body: task.Body, SourceType: task.SourceType})
+	if validAgentTaskPayload(task, validAgentTaskIdentityFixture()) {
+		t.Fatal("Web task with Issue delivery identity was accepted")
+	}
+}
+
 func TestAgentTaskServiceRequiresAllowlistedPlaneAndMatchingIdentity(t *testing.T) {
 	identity := validAgentTaskIdentityFixture()
 	task := validAgentTaskFixture()

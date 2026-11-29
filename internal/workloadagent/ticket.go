@@ -184,7 +184,8 @@ func VerifyTicketClaims(token string, keys map[string]ed25519.PublicKey, identit
 	}
 	if claims.Version == 1 && claims.Execution != nil && (claims.Execution.TriggerEvent != "" || claims.Execution.Kind == domain.WorkloadAgent) ||
 		claims.Version == 2 && (claims.Execution == nil || claims.Execution.TriggerEvent == "" || claims.Execution.Kind == domain.WorkloadAgent) ||
-		claims.Version == 3 && (claims.Execution == nil || claims.Execution.Kind != domain.WorkloadAgent || claims.Execution.TriggerEvent != "issue_comment") {
+		claims.Version == 3 && (claims.Execution == nil || claims.Execution.Kind != domain.WorkloadAgent ||
+			(claims.Execution.TriggerEvent != "issue_comment" && claims.Execution.TriggerEvent != "web")) {
 		return TicketClaims{}, ErrAgentTicket
 	}
 	if nonce, err := hex.DecodeString(claims.Nonce); err != nil || len(nonce) != 16 {
@@ -216,7 +217,7 @@ func validExecutionBinding(binding ExecutionBinding) bool {
 		return false
 	}
 	if (binding.TriggerEvent == "") != (binding.TriggerBranch == "") ||
-		(binding.Kind == domain.WorkloadAgent && binding.TriggerEvent != "issue_comment") ||
+		(binding.Kind == domain.WorkloadAgent && binding.TriggerEvent != "issue_comment" && binding.TriggerEvent != "web") ||
 		(binding.Kind != domain.WorkloadAgent && binding.TriggerEvent != "" && binding.TriggerEvent != "push" && binding.TriggerEvent != "pull_request") ||
 		(binding.Kind == domain.WorkloadAgent && binding.TriggerBranch == "") ||
 		len(binding.TriggerBranch) > 255 ||

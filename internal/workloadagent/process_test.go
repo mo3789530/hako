@@ -245,6 +245,24 @@ func TestProcessBackendKeepsAgentTaskInMemoryAndFailsClosedOnTaskDrift(t *testin
 	}
 }
 
+func TestValidateAgentTaskAcceptsDigestBoundWebSourceWithoutIssueIDs(t *testing.T) {
+	id := testIdentity()
+	id.WorkloadRunID = "run_agent_web_123"
+	commit := strings.Repeat("c", 40)
+	task := AgentTask{TenantID: id.TenantID, WorkloadRunID: id.WorkloadRunID, SourceType: "web",
+		IntegrationID: "integration_web", DeliveryID: "web_" + id.WorkloadRunID, InstallationID: 71, RepositoryID: 81,
+		DefaultBranch: "main", CommitSHA: commit, Title: "Web Coding Agent task", Body: "Implement the requested change"}
+	task.ContextSHA256 = AgentTaskContextSHA256(task)
+	if !ValidateAgentTask(task, IdentityFromCommand(id), commit) {
+		t.Fatalf("valid Web task was rejected: %+v", task)
+	}
+	task.IssueNumber = 1
+	task.ContextSHA256 = AgentTaskContextSHA256(task)
+	if ValidateAgentTask(task, IdentityFromCommand(id), commit) {
+		t.Fatal("Web task with Issue identity was accepted")
+	}
+}
+
 func TestProcessBackendDeliversModelCredentialOnlyToCapableFactoryAndRedactsOutput(t *testing.T) {
 	now := time.Now().UTC()
 	id := testIdentity()

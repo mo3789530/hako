@@ -163,7 +163,7 @@ func (b *ProcessBackend) Start(ctx context.Context, claims TicketClaims, req Sta
 		claims.Execution.SourceDigest != req.SourceDigest || claims.Execution.CommitSHA != req.CommitSHA || !claims.Execution.Deadline.Equal(req.Deadline) {
 		return ErrProtocolRequest
 	}
-	if req.Kind == domain.WorkloadAgent && (claims.Execution.TriggerEvent != "issue_comment" || claims.Execution.TriggerBranch != req.AgentTask.DefaultBranch ||
+	if req.Kind == domain.WorkloadAgent && ((claims.Execution.TriggerEvent != "issue_comment" && claims.Execution.TriggerEvent != "web") || claims.Execution.TriggerEvent != agentTaskTriggerEvent(*req.AgentTask) || claims.Execution.TriggerBranch != req.AgentTask.DefaultBranch ||
 		claims.Execution.AgentIntegrationID != req.AgentTask.IntegrationID || claims.Execution.AgentInstallationID != req.AgentTask.InstallationID ||
 		claims.Execution.AgentRepositoryID != req.AgentTask.RepositoryID || claims.Execution.AgentTaskContextSHA256 != req.AgentTask.ContextSHA256) {
 		return ErrProtocolRequest
@@ -243,6 +243,13 @@ func (b *ProcessBackend) Start(ctx context.Context, claims TicketClaims, req Sta
 	b.waitGroup.Add(1)
 	go b.wait(attempt, processCtx, process)
 	return nil
+}
+
+func agentTaskTriggerEvent(task AgentTask) string {
+	if task.SourceType == "web" {
+		return "web"
+	}
+	return "issue_comment"
 }
 
 func sameAgentTask(left, right *AgentTask) bool {

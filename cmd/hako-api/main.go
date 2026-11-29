@@ -63,6 +63,7 @@ func main() {
 		RuntimeClass:                   runtimeClass,
 		Image:                          strings.TrimSpace(os.Getenv("HAKO_DEFAULT_WORKSPACE_IMAGE")),
 		WorkloadRunsEnabled:            strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_WORKLOAD_RUNS_ENABLED")), "true"),
+		CodingAgentRunsEnabled:         strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_CODING_AGENT_RUNS_ENABLED")), "true"),
 		WebhookWorkloadTriggersEnabled: strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED")), "true"),
 		GitHubAppManagementEnabled:     strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_GITHUB_APP_MANAGEMENT_ENABLED")), "true"),
 		GitHubOIDCPolicyVerifier:       deploypolicy.NewGitHubVerifier(nil),

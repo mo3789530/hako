@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider, useNavigate } from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import { auth, clearSession, logoutURL } from './auth'
@@ -89,22 +89,51 @@ function RunDetail() {
 }
 function RunPreview() {
   const { tenantId } = previewRoute.useParams()
+  const navigate = useNavigate()
   const [installationId, setInstallationId] = useState('')
   const [repositoryId, setRepositoryId] = useState('')
+  const [commitSHA, setCommitSHA] = useState('')
   const [task, setTask] = useState('')
   const [runtime, setRuntime] = useState('agentcore')
-  const [agent, setAgent] = useState('claude-code')
+  const [agent, setAgent] = useState('hako-coding-agent')
   const [subprocess, setSubprocess] = useState('direct')
   const [copyStatus, setCopyStatus] = useState('')
+  const [createAttempt, setCreateAttempt] = useState<{ key: string; fingerprint: string; body: components['schemas']['CodingAgentRunCreateRequest'] } | null>(null)
   const installations = useQuery({ queryKey: ['github-installations', tenantId],
     queryFn: ({ signal }) => getAPI<{ installations: components['schemas']['GitHubInstallation'][] }>(`/v1/tenants/${encodeURIComponent(tenantId)}/github/installations`, signal), retry: false })
   const repositories = useQuery({ queryKey: ['github-repositories', tenantId, installationId],
     queryFn: ({ signal }) => getAPI<{ repositories: components['schemas']['GitHubRepository'][] }>(
       `/v1/tenants/${encodeURIComponent(tenantId)}/github/installations/${encodeURIComponent(installationId)}/repositories`, signal),
     enabled: installationId !== '', retry: false })
+  const capabilities = useQuery({ queryKey: ['coding-agent-capabilities', tenantId, installationId, repositoryId],
+    queryFn: ({ signal }) => getAPI<components['schemas']['CodingAgentCapabilities']>(
+      `/v1/tenants/${encodeURIComponent(tenantId)}/coding-agent/capabilities?installation_id=${encodeURIComponent(installationId)}&repository_id=${encodeURIComponent(repositoryId)}`, signal),
+    enabled: installationId !== '' && repositoryId !== '', retry: false })
+  const createRun = useMutation({ mutationFn: (attempt: NonNullable<typeof createAttempt>) => postAPI<Run>(
+    `/v1/tenants/${encodeURIComponent(tenantId)}/coding-agent/runs`, attempt.body, attempt.key), onSuccess: async (run) => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['runs', tenantId] }),
+    ])
+    await navigate({ to: '/tenants/$tenantId/runs/$runId', params: { tenantId, runId: run.id } })
+  } })
   const availableInstallations = installations.data?.installations.filter((item) => item.status === 'active' && !item.suspended) ?? []
   const availableRepositories = repositories.data?.repositories.filter((item) => item.factory_enabled) ?? []
   const selectedRepository = availableRepositories.find((item) => String(item.github_repository_id) === repositoryId)
+  const selectedCombinationIsRunnable = capabilities.data?.enabled === true && capabilities.data.supported_combinations.some((item) =>
+    item.runtime === runtime && item.agent === agent && item.subprocess === subprocess)
+  const canCreateRun = selectedCombinationIsRunnable && /^([0-9a-f]{40})$/.test(commitSHA.trim()) && task.trim().length > 0 && task.trim().length <= 65536
+  function submitRun() {
+    const body: components['schemas']['CodingAgentRunCreateRequest'] = {
+      github_installation_id: Number(installationId), github_repository_id: Number(repositoryId), commit_sha: commitSHA.trim(), task: task.trim(),
+      runtime: runtime as components['schemas']['CodingAgentCombination']['runtime'],
+      agent: agent as components['schemas']['CodingAgentCombination']['agent'],
+      subprocess: subprocess as components['schemas']['CodingAgentCombination']['subprocess'],
+    }
+    const fingerprint = JSON.stringify(body)
+    const attempt = createAttempt?.fingerprint === fingerprint ? createAttempt : { key: crypto.randomUUID(), fingerprint, body }
+    setCreateAttempt(attempt)
+    createRun.mutate(attempt)
+  }
   useEffect(() => {
     if (!installationId && availableInstallations.length === 1) setInstallationId(String(availableInstallations[0]!.installation_id))
   }, [installationId, availableInstallations])
@@ -132,9 +161,15 @@ function RunPreview() {
     {repositories.isPending && <p>Repositoryを読み込み中…</p>}
     {repositories.error && <p role="alert">{repositories.error instanceof APIError && repositories.error.status === 401 ? 'ログインしてください。' : 'Repositoryを取得できません。設定または閲覧権限を確認してください。'}</p>}
     {repositories.data && availableRepositories.length === 0 && <p>Agent Factoryが有効なRepositoryがありません。</p>}
+    {installationId !== '' && repositoryId !== '' && capabilities.isPending && <p>実行可能なCoding Agent構成を確認中…</p>}
+    {capabilities.error && <p role="alert">{capabilities.error instanceof APIError && capabilities.error.status === 401 ? 'ログインしてください。' : 'このRepositoryの実行可能な構成を確認できません。設定プレビューのみ利用できます。'}</p>}
+    {capabilities.data && (capabilities.data.enabled
+      ? <p aria-live="polite">実行可能: {capabilities.data.supported_combinations.map((item) => `${item.runtime} / ${item.agent} / ${item.subprocess}`).join(', ')}</p>
+      : <p aria-live="polite">Coding Agent実行不可（{capabilities.data.reason}）。この画面は設定プレビューのみです。</p>)}
     <label>Task <textarea value={task} onChange={(event) => setTask(event.target.value)} /></label>
+    <label>Commit SHA <input aria-label="Commit SHA" value={commitSHA} onChange={(event) => setCommitSHA(event.target.value)} placeholder="40文字のlowercase SHA" /></label>
     <label>Runtime <select value={runtime} onChange={(event) => setRuntime(event.target.value)}><option value="agentcore">AgentCore</option><option value="microvm">Lambda MicroVM</option></select></label>
-    <label>Coding Agent <select value={agent} onChange={(event) => setAgent(event.target.value)}><option value="claude-code">Claude Code</option><option value="codex">Codex</option></select></label>
+    <label>Coding Agent <select value={agent} onChange={(event) => setAgent(event.target.value)}><option value="hako-coding-agent">Hako Coding Agent</option><option value="claude-code">Claude Code</option><option value="codex">Codex</option></select></label>
     <label>Subprocess <select value={subprocess} onChange={(event) => setSubprocess(event.target.value)}><option value="direct">Direct</option><option value="speckit">Spec Kit</option></select></label>
     {subprocess === 'speckit' && <p>Specify → 承認 → Clarify → Plan → Tasks → 承認 → Implement</p>}
     <h3>Generated Run Configuration</h3>
@@ -148,6 +183,8 @@ function RunPreview() {
       }
     }}>設定をコピー</button>
     <p role="status">{copyStatus}</p>
+    {createRun.error && <p role="alert">{apiErrorMessage(createRun.error, 'Coding Agent Run')}</p>}
+    <button type="button" disabled={!canCreateRun || createRun.isPending} onClick={submitRun}>{createRun.isPending ? 'Runを作成中…' : 'Coding Agent Runを作成'}</button>
   </section>
 }
 const previewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tenants/$tenantId/runs/new', component: RunPreview })
