@@ -37,8 +37,7 @@ func TestCodingAgentCapabilitiesReportsOnlyEnabledCombination(t *testing.T) {
 		`INSERT INTO tenant_github_integrations(id,tenant_id,app_registration_id,github_app_id,credential_binding_id,status,config_revision,credential_generation,idempotency_key,request_sha256,created_by,created_at,updated_at) VALUES ('integration_caps','tenant_caps_api','app_caps',7203,'ghcred_caps','active',1,1,'integration-caps-key','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','usr_caps_owner',now(),now())`,
 		`INSERT INTO tenant_github_app_installation_bindings(tenant_id,integration_id,installation_id,bound_at) VALUES ('tenant_caps_api','integration_caps',7201,now())`,
 		`INSERT INTO tenant_github_repositories(tenant_id,installation_id,github_repository_id,owner_login,repository_name,default_branch,factory_enabled,factory_enabled_at,synchronized_at,agent_model_access_enabled,agent_model_access_enabled_at) VALUES ('tenant_caps_api',7201,7202,'acme','api','main',true,now(),now(),true,now())`,
-		`INSERT INTO tenant_model_credential_bindings(id,tenant_id,provider,purpose,secret_arn,reader_role_arn,status,created_at,updated_at) VALUES ('binding_caps','tenant_caps_api','anthropic','native_agent','arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:hako/caps','arn:aws:iam::123456789012:role/hako-caps','approved',now(),now())`,
-		`INSERT INTO tenant_model_credentials(id,tenant_id,provider,purpose,binding_id,secret_version_id,status,credential_generation,created_by,updated_by,created_at,updated_at) VALUES ('credential_caps','tenant_caps_api','anthropic','native_agent','binding_caps','0123456789abcdef0123456789abcdef','active',1,'usr_caps_owner','usr_caps_owner',now(),now())`,
+		`INSERT INTO tenant_model_credential_bindings(id,tenant_id,provider,purpose,secret_arn,reader_role_arn,status,created_at,updated_at) VALUES ('binding_caps','tenant_caps_api','anthropic','native_agent','arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:hako/caps','arn:aws:iam::123456789012:role/hako/tenant-model-credential-reader/tenant_caps_api','approved',now(),now())`,
 	} {
 		if _, err := pool.Exec(ctx, query); err != nil {
 			t.Fatal(err)
@@ -89,6 +88,10 @@ func TestCodingAgentCapabilitiesReportsOnlyEnabledCombination(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE tenant_github_repositories SET agent_model_access_enabled=true,agent_model_access_enabled_at=now() WHERE tenant_id='tenant_caps_api'`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tenant_model_credentials(id,tenant_id,provider,purpose,binding_id,secret_version_id,status,credential_generation,created_by,updated_by,created_at,updated_at) VALUES ('credential_caps','tenant_caps_api','anthropic','native_agent','binding_caps','0123456789abcdef0123456789abcdef','active',1,'usr_caps_owner','usr_caps_owner',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	response = codingAgentCapabilitiesResponse{}
 	got = call("caps-owner")
 	if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &response) != nil || !response.Enabled || response.Reason != "" || len(response.SupportedCombinations) != 1 || response.Defaults == nil || *response.Defaults != response.SupportedCombinations[0] || response.Defaults.Runtime != "agentcore" || response.Defaults.Agent != "hako-coding-agent" || response.Defaults.Subprocess != "direct" {
 		t.Fatalf("enabled capabilities must expose only the runnable combination: HTTP %d %s", got.Code, got.Body.String())
