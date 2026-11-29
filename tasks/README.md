@@ -8,7 +8,7 @@
 
 - [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。
 
-- [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-boundな公開状態スナップショット契約とS3/Filesystem/Memoryの不変Storeを実装済み。Runtime発行bridge、GET API、承認/restart、UIはTask 100 Adapter契約待ち。
+- [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-boundな公開状態スナップショット契約とS3/Filesystem/Memoryの不変Store、DSQLのfenced reference adoptionを実装済み。Runtime発行bridge、GET API、承認/restart、UIはTask 100 Adapter契約待ちのためblocked。PostgreSQL統合テストは`HAKO_TEST_DATABASE_URL`未設定でskip。
 - [Task 103 — Web Console Workload Artifact Download](task-103-web-artifact-download.md): 既存のticket/Gateway経路をConsoleへ安全に接続する配信契約が未定義のためblocked。
 
 - **Task 90 — AgentCore Runtime Coding Agent**：実行バックエンド追加の親タスク。全体状況は[Task 90](task-90-agentcore-coding-agent.md)を参照。

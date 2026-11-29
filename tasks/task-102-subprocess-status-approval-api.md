@@ -1,7 +1,10 @@
 # Task 102 — Subprocess Status and Approval API
 
-Status: In progress. Parent: Task 100 items 7–10 and Task 101 FE-07.
-Priority: P1.
+Status: Blocked. Parent: Task 100 items 7–10 and Task 101 FE-07.
+Priority: P1. Snapshot contract, immutable stores, and DSQL fenced adoption
+are implemented locally. Remaining work requires the Task 100 Runtime producer,
+checkpoint handoff, and resume contract; no independent API/UI slice can safely
+publish or authorize subprocess state before that producer exists.
 
 Snapshot contract and immutable storage are locally implemented and verified
 with `go test ./...` (2026-11-29). API publication/read, approval decisions,
@@ -33,7 +36,9 @@ publishes a supported state snapshot.
    `000196_workload_subprocess_state_ref.sql`, internal Workload Run fields, and
    `AdoptSubprocessSnapshot` (2026-11-29). The authenticated Resource Plane
    publisher/read bridge remains blocked until Task 100 item 7 defines a
-   Runtime producer and checkpoint handoff.
+   Runtime producer and checkpoint handoff. The tagged PostgreSQL integration
+   test compiles, but was skipped on 2026-11-29 because
+   `HAKO_TEST_DATABASE_URL` is not configured.
 4. [blocked] Implement `GET R/subprocess` with existing Run visibility, safe
    projection, `no-store`, and explicit unavailable behavior for unsupported
    Subprocesses. Add OpenAPI, TypeScript types, authorization and integration
