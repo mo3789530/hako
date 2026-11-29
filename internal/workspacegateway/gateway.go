@@ -127,7 +127,7 @@ func (g *Gateway) Handler() http.Handler {
 		_, _ = io.WriteString(w, `{"status":"ok"}`)
 	})
 	if g.artifacts != nil {
-		mux.HandleFunc("GET /v1/workload-artifacts/{artifact_id}", g.serveArtifact)
+		mux.HandleFunc("/v1/workload-artifacts/{artifact_id}", g.serveArtifact)
 	}
 	mux.HandleFunc("GET /v1/workspaces/{workspace_id}/shell", g.serveShell)
 	mux.HandleFunc("GET /v1/workspaces/{workspace_id}/exec", g.serveExec)

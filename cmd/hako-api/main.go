@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"regexp"
@@ -68,6 +69,11 @@ func main() {
 		GitHubAppManagementEnabled:     strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_GITHUB_APP_MANAGEMENT_ENABLED")), "true"),
 		GitHubOIDCPolicyVerifier:       deploypolicy.NewGitHubVerifier(nil),
 	}
+	artifactGatewayOrigins, err := resourcePlaneArtifactGatewayOriginsFromEnv()
+	if err != nil {
+		log.Fatal("configure Resource Plane artifact Gateway origins")
+	}
+	createConfig.ResourcePlaneArtifactGatewayOrigins = artifactGatewayOrigins
 	healthReportKeyResolver, err := resourcePlaneHealthReportKeyResolverFromEnv(ctx)
 	if err != nil {
 		log.Fatal("configure Resource Plane health report credentials")
@@ -233,6 +239,34 @@ func main() {
 			log.Printf("shutdown Hako API failed (failure_class=http_shutdown)")
 		}
 	}
+}
+
+func resourcePlaneArtifactGatewayOriginsFromEnv() (map[domain.ResourcePlaneID]string, error) {
+	return parseResourcePlaneArtifactGatewayOrigins(os.Getenv("HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS"))
+}
+
+func parseResourcePlaneArtifactGatewayOrigins(value string) (map[domain.ResourcePlaneID]string, error) {
+	raw := strings.TrimSpace(value)
+	if raw == "" {
+		return map[domain.ResourcePlaneID]string{}, nil
+	}
+	if len(raw) > 32<<10 {
+		return nil, errors.New("Resource Plane artifact Gateway origin map is too large")
+	}
+	var encoded map[string]string
+	if err := json.Unmarshal([]byte(raw), &encoded); err != nil || len(encoded) > 100 {
+		return nil, errors.New("Resource Plane artifact Gateway origin map is invalid")
+	}
+	result := make(map[domain.ResourcePlaneID]string, len(encoded))
+	for planeID, origin := range encoded {
+		parsed, err := url.Parse(origin)
+		if !resourcePlaneIDPattern.MatchString(planeID) || err != nil || parsed.Scheme != "https" || parsed.Host == "" ||
+			parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, errors.New("Resource Plane artifact Gateway origin map contains an invalid Plane ID or HTTPS origin")
+		}
+		result[domain.ResourcePlaneID(planeID)] = parsed.Scheme + "://" + parsed.Host
+	}
+	return result, nil
 }
 
 func apiTLSFilesFromEnv() (string, string, error) {

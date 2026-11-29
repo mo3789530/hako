@@ -173,6 +173,43 @@ variable "resource_plane_artifact_cleanup_secret_arns" {
   }
 }
 
+variable "resource_plane_artifact_gateway_origins" {
+  description = "Trusted HTTPS origin for direct browser artifact delivery, keyed by Resource Plane ID. Each Gateway must allow the deployed Console origin in HAKO_GATEWAY_ALLOWED_ORIGINS. Empty disables browser download links; never accept this value from API callers."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = length(var.resource_plane_artifact_gateway_origins) <= 100 && alltrue([
+      for plane_id, origin in var.resource_plane_artifact_gateway_origins :
+      can(regex("^[a-z0-9][a-z0-9-]{0,31}$", plane_id)) &&
+      can(regex("^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$", origin)) &&
+      !strcontains(origin, "..")
+    ])
+    error_message = "Artifact Gateway origins must map up to 100 valid Resource Plane IDs to exact HTTPS DNS origins without paths, credentials, queries, or fragments."
+  }
+}
+
+variable "resource_plane_workspace_session_secret_arns" {
+  description = "Dedicated Resource Plane Workspace Session HMAC Secret ARNs, used for session authorization and artifact access tickets. Keep separate from health, workload-spec, and artifact-cleanup credentials."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = (
+      length(var.resource_plane_workspace_session_secret_arns) <= 100 &&
+      length(distinct(values(var.resource_plane_workspace_session_secret_arns))) == length(var.resource_plane_workspace_session_secret_arns) &&
+      length(setintersection(toset(values(var.resource_plane_workspace_session_secret_arns)), toset(values(var.resource_plane_health_report_secret_arns)))) == 0 &&
+      length(setintersection(toset(values(var.resource_plane_workspace_session_secret_arns)), toset(values(var.resource_plane_workload_spec_secret_arns)))) == 0 &&
+      length(setintersection(toset(values(var.resource_plane_workspace_session_secret_arns)), toset(values(var.resource_plane_artifact_cleanup_secret_arns)))) == 0 &&
+      alltrue([
+        for plane_id, secret_arn in var.resource_plane_workspace_session_secret_arns :
+        can(regex("^[a-z0-9][a-z0-9-]{0,31}$", plane_id)) && can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$", secret_arn))
+      ])
+    )
+    error_message = "Workspace Session authentication must map up to 100 valid Plane IDs to distinct exact Secret ARNs, separate from other Resource Plane key purposes."
+  }
+}
+
 variable "resource_plane_health_report_throttle_rate" {
   description = "API Gateway request rate for the signed Resource Plane health report ingress."
   type        = number

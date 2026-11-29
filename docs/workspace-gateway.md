@@ -208,3 +208,16 @@ prefix; leaving the optional bucket settings empty disables this route.
 verifies the size and SHA-256 before installing the local file. The route,
 authorization, and exact-prefix policy are covered by local tests; no AWS
 deployment or live S3 retrieval has been performed.
+
+The Web Console uses the same ticket and Gateway stream. The Control Plane
+returns a `download_url` only when its trusted
+`HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS` map has an exact HTTPS origin
+for that Run's Resource Plane; callers cannot supply or override the origin.
+The API Lambda reads the per-Plane Workspace Session HMAC Secret only when
+`HAKO_RESOURCE_PLANE_WORKSPACE_SESSION_SECRET_ARNS` is configured, with exact
+Secret ARNs in IAM. Each Gateway's existing `HAKO_GATEWAY_ALLOWED_ORIGINS`
+must include the Console's HTTPS origin. Its artifact route handles CORS
+preflight only for GET plus the Authorization header, and exposes only the
+content length, content disposition, and artifact digest headers. These maps
+and the artifact bucket/prefix are empty/disabled by default; no AWS apply or
+live browser-to-S3 retrieval has been performed.

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { auth, clearSession, logoutURL } from './auth'
 import { APIError, apiErrorMessage, getAPI, postAPI } from './api'
 import { boardColumn, boardColumns } from './board'
+import { downloadWorkloadArtifact } from './artifacts'
 import type { components } from './api.generated'
 import './style.css'
 
@@ -82,10 +83,11 @@ function RunDetail() {
         cache.invalidateQueries({ queryKey: ['runs', tenantId] }),
       ])
     } })
+  const artifactDownload = useMutation({ mutationFn: (artifact: Artifact) => downloadWorkloadArtifact(tenantId, runId, artifact) })
   if (result.isPending) return <section>読み込み中…</section>
   if (result.error) return <section>{result.error instanceof APIError && result.error.status === 401 ? <Login /> : <><p role="alert">{apiErrorMessage(result.error, 'Run')}</p><button onClick={() => void result.refetch()}>再読み込み</button></>}</section>
   const cancellable = result.data.desired_state !== 'cancelled' && !['succeeded', 'failed', 'cancelled', 'timed_out'].includes(result.data.state)
-  return <section><Link to="/tenants/$tenantId/runs" params={{ tenantId }}>Run一覧へ</Link><h2>{result.data.id}</h2><p>状態 {result.data.state}</p>{cancellable && <button disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'キャンセル要求中…' : 'Runをキャンセル'}</button>}{cancel.isSuccess && <p role="status">キャンセルを受け付けました。状態を確認しています。</p>}{cancel.error && <p role="alert">{apiErrorMessage(cancel.error, 'キャンセル')}</p>}<p>Subprocess {result.data.subprocess_type || 'direct'}</p><p>更新 {result.data.updated_at}</p>{result.data.github_repository_id && <p>Repository ID {result.data.github_repository_id}</p>}{result.data.commit_sha && <p>Commit {result.data.commit_sha}</p>}{result.data.error_code && <p>エラー {result.data.error_code}</p>}<h3>成果物</h3>{result.data.artifacts?.length ? <ul>{result.data.artifacts.map((artifact) => <li key={artifact.id}>{artifact.kind} — {artifact.size_bytes} bytes — SHA-256 {artifact.sha256}</li>)}</ul> : <p>成果物はありません。</p>}</section>
+  return <section><Link to="/tenants/$tenantId/runs" params={{ tenantId }}>Run一覧へ</Link><h2>{result.data.id}</h2><p>状態 {result.data.state}</p>{cancellable && <button disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'キャンセル要求中…' : 'Runをキャンセル'}</button>}{cancel.isSuccess && <p role="status">キャンセルを受け付けました。状態を確認しています。</p>}{cancel.error && <p role="alert">{apiErrorMessage(cancel.error, 'キャンセル')}</p>}<p>Subprocess {result.data.subprocess_type || 'direct'}</p><p>更新 {result.data.updated_at}</p>{result.data.github_repository_id && <p>Repository ID {result.data.github_repository_id}</p>}{result.data.commit_sha && <p>Commit {result.data.commit_sha}</p>}{result.data.error_code && <p>エラー {result.data.error_code}</p>}<h3>成果物</h3>{result.data.artifacts?.length ? <ul>{result.data.artifacts.map((artifact) => <li key={artifact.id}>{artifact.kind} — {artifact.size_bytes} bytes — SHA-256 {artifact.sha256} <button disabled={artifactDownload.isPending} onClick={() => artifactDownload.mutate(artifact)}>ダウンロード</button></li>)}</ul> : <p>成果物はありません。</p>}{artifactDownload.error && <p role="alert">{apiErrorMessage(artifactDownload.error, '成果物')}</p>}{artifactDownload.isSuccess && <p role="status">成果物を検証してダウンロードしました。</p>}</section>
 }
 function RunPreview() {
   const { tenantId } = previewRoute.useParams()

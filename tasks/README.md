@@ -4,12 +4,12 @@
 
 ## 現在の着手候補
 
-- [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Console、Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューとDirect Run作成をローカル実装。OpenAPI型生成、CI、16件のmock E2Eを追加。実Cognito/staging、Spec Kit承認/再開APIはタスク本文の外部ゲートと依存を参照。
+- [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Console、Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューとDirect Run作成、artifact downloadをローカル実装。OpenAPI型生成、CI、17件のmock E2Eを追加。実Cognito/staging、Spec Kit承認/再開APIはタスク本文の外部ゲートと依存を参照。
 
 - [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。
 
 - [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-boundな公開状態スナップショット契約とS3/Filesystem/Memoryの不変Store、DSQLのfenced reference adoptionを実装済み。Runtime発行bridge、GET API、承認/restart、UIはTask 100 Adapter契約待ちのためblocked。PostgreSQL統合テストは`HAKO_TEST_DATABASE_URL`未設定でskip。
-- [Task 103 — Web Console Workload Artifact Download](task-103-web-artifact-download.md): 既存のticket/Gateway経路をConsoleへ安全に接続する配信契約が未定義のためblocked。
+- [Task 103 — Web Console Workload Artifact Download](task-103-web-artifact-download.md): Control Plane設定origin→短期ticket→Resource Plane Gatewayのブラウザー配信、厳密なCORS、size/SHA-256検証、OpenAPI/UI/E2Eをローカル実装済み。AWSのSecret/origin/bucket/allowed-origin設定と実配信は未検証。
 
 - **Task 90 — AgentCore Runtime Coding Agent**：実行バックエンド追加の親タスク。全体状況は[Task 90](task-90-agentcore-coding-agent.md)を参照。
 - **次の依存タスク**：[91 — Runtime・作業領域](task-91-agent-runtime-and-workspace.md) → [92 — ハーネス・モデル](task-92-coding-agent-harness-model.md) および [93 — ソース・変更提案](task-93-agent-source-proposal-contract.md) → [94 — 検証・Terraform](task-94-coding-agent-verification-terraform.md) と [95 — 隔離・資格情報](task-95-agent-isolation-and-credentials.md) → [96 — 運用・E2E](task-96-agentcore-lifecycle-operations.md)。

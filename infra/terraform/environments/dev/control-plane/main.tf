@@ -17,6 +17,8 @@ module "control_plane" {
   resource_plane_health_report_secret_arns        = var.resource_plane_health_report_secret_arns
   resource_plane_workload_spec_secret_arns        = var.resource_plane_workload_spec_secret_arns
   resource_plane_artifact_cleanup_secret_arns     = var.resource_plane_artifact_cleanup_secret_arns
+  resource_plane_artifact_gateway_origins         = var.resource_plane_artifact_gateway_origins
+  resource_plane_workspace_session_secret_arns    = var.resource_plane_workspace_session_secret_arns
   resource_plane_health_report_throttle_rate      = var.resource_plane_health_report_throttle_rate
   resource_plane_health_report_throttle_burst     = var.resource_plane_health_report_throttle_burst
   github_app_slug                                 = var.github_app_slug

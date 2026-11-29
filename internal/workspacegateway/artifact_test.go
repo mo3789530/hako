@@ -52,6 +52,7 @@ func TestGatewayArtifactDownloadRequiresBoundShortLivedTicketAndStreamsBytes(t *
 	})
 	gateway, err := New(Config{ResourcePlaneID: domain.ResourcePlaneID("rp_test"), Verifier: &workspacesession.Verifier{},
 		Dialer: &testDialer{}, MaxConnections: 2, MaxConnectionsPerWorkspace: 1,
+		AllowedOrigins: []string{"https://console.hako.test"},
 		ArtifactAccess: &ArtifactAccessConfig{TicketKey: key, Resolver: resolver, Reader: reader}})
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +66,35 @@ func TestGatewayArtifactDownloadRequiresBoundShortLivedTicketAndStreamsBytes(t *
 	if err != nil {
 		t.Fatal(err)
 	}
+	preflight, _ := http.NewRequest(http.MethodOptions, server.URL+"/v1/workload-artifacts/artifact_1", nil)
+	preflight.Header.Set("Origin", "https://console.hako.test")
+	preflight.Header.Set("Access-Control-Request-Method", "GET")
+	preflight.Header.Set("Access-Control-Request-Headers", "authorization")
+	preflightResponse, err := client.Do(preflight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = preflightResponse.Body.Close()
+	if preflightResponse.StatusCode != http.StatusNoContent || preflightResponse.Header.Get("Access-Control-Allow-Origin") != "https://console.hako.test" ||
+		preflightResponse.Header.Get("Access-Control-Allow-Headers") != "Authorization" ||
+		!strings.Contains(preflightResponse.Header.Get("Access-Control-Expose-Headers"), "X-Hako-Artifact-SHA256") {
+		t.Fatalf("artifact preflight status=%d headers=%v", preflightResponse.StatusCode, preflightResponse.Header)
+	}
+	badOrigin, _ := http.NewRequest(http.MethodOptions, server.URL+"/v1/workload-artifacts/artifact_1", nil)
+	badOrigin.Header.Set("Origin", "https://attacker.example.test")
+	badOrigin.Header.Set("Access-Control-Request-Method", "GET")
+	badOrigin.Header.Set("Access-Control-Request-Headers", "authorization")
+	badOriginResponse, err := client.Do(badOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = badOriginResponse.Body.Close()
+	if badOriginResponse.StatusCode != http.StatusForbidden {
+		t.Fatalf("untrusted artifact preflight status=%d", badOriginResponse.StatusCode)
+	}
 	request, _ := http.NewRequest(http.MethodGet, server.URL+"/v1/workload-artifacts/artifact_1", nil)
 	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Origin", "https://console.hako.test")
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +102,8 @@ func TestGatewayArtifactDownloadRequiresBoundShortLivedTicketAndStreamsBytes(t *
 	body, _ := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusOK || string(body) != string(data) || response.Header.Get("Content-Length") != strconv.Itoa(len(data)) ||
-		response.Header.Get("X-Hako-Artifact-SHA256") != grant.SHA256 || response.Header.Get("Cache-Control") != "no-store" || resolved != 1 {
+		response.Header.Get("X-Hako-Artifact-SHA256") != grant.SHA256 || response.Header.Get("Cache-Control") != "no-store" ||
+		response.Header.Get("Access-Control-Allow-Origin") != "https://console.hako.test" || resolved != 1 {
 		t.Fatalf("artifact response status=%d headers=%v body=%q resolved=%d", response.StatusCode, response.Header, body, resolved)
 	}
 

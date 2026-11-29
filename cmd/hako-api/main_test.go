@@ -13,6 +13,30 @@ import (
 	"github.com/mo3789530/hako/internal/domain"
 )
 
+func TestParseResourcePlaneArtifactGatewayOrigins(t *testing.T) {
+	origins, err := parseResourcePlaneArtifactGatewayOrigins(`{"rp-one":"https://artifacts-one.example.test","rp-two":"https://artifacts-two.example.test:8443"}`)
+	if err != nil || len(origins) != 2 || origins["rp-one"] != "https://artifacts-one.example.test" ||
+		origins["rp-two"] != "https://artifacts-two.example.test:8443" {
+		t.Fatalf("parse trusted Gateway origins: origins=%v err=%v", origins, err)
+	}
+	if empty, err := parseResourcePlaneArtifactGatewayOrigins(""); err != nil || len(empty) != 0 {
+		t.Fatalf("empty Gateway map: map=%v err=%v", empty, err)
+	}
+	for _, invalid := range []string{
+		`{"../rp":"https://gateway.example.test"}`,
+		`{"rp":"http://gateway.example.test"}`,
+		`{"rp":"https://user@gateway.example.test"}`,
+		`{"rp":"https://gateway.example.test/path"}`,
+		`{"rp":"https://gateway.example.test?x=y"}`,
+		`{"rp":"https://gateway.example.test#fragment"}`,
+		`[]`,
+	} {
+		if _, err := parseResourcePlaneArtifactGatewayOrigins(invalid); err == nil {
+			t.Errorf("accepted invalid Gateway origin configuration %s", invalid)
+		}
+	}
+}
+
 func TestOpenDatabaseRejectsAmbiguousOrMissingConfiguration(t *testing.T) {
 	t.Setenv("HAKO_DATABASE_URL", "postgres://local/db")
 	t.Setenv("HAKO_DSQL_HOST", "cluster.dsql.us-east-1.on.aws")

@@ -80,6 +80,7 @@ type WorkspaceCreateConfig struct {
 	ResourcePlaneWorkloadSpecKeyResolver     ResourcePlaneWorkloadSpecKeyResolver
 	ResourcePlaneArtifactCleanupKeyResolver  ResourcePlaneArtifactCleanupKeyResolver
 	ResourcePlaneWorkspaceSessionKeyResolver ResourcePlaneWorkspaceSessionKeyResolver
+	ResourcePlaneArtifactGatewayOrigins      map[domain.ResourcePlaneID]string
 	WorkspaceSessionTicketIssuer             workspacesession.Issuer
 	GitHubOIDCPolicyVerifier                 interface {
 		Verify(context.Context, string, deploypolicy.Policy, string, int64) (deploypolicy.Claims, error)
@@ -400,7 +401,7 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	}
 	if workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver != nil {
 		protected.POST("/v1/tenants/:tenant_id/workload-runs/:run_id/artifacts/:artifact_id/download-ticket",
-			createWorkloadArtifactAccessTicket(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver),
+			createWorkloadArtifactAccessTicket(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver, workspaceConfig.ResourcePlaneArtifactGatewayOrigins),
 			RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	}
 	protected.POST("/v1/tenants/:tenant_id/workload-runs/:run_id/cancel", cancelWorkloadRun(pool),

@@ -13,7 +13,7 @@ test('shows agent runs in the list, board and detail', async ({ page }) => {
   let cancellationCalls = 0
   await page.route('**/v1/tenants/tenant-1/workload-runs**', async (route) => {
     expect(route.request().headers().authorization).toBe('Bearer test-token')
-    const run = { id: 'run-1', kind: 'agent', state: 'running', subprocess_type: 'direct', github_repository_id: 42, updated_at: '2026-11-29T00:00:00Z', artifacts: [{ id: 'artifact-1', kind: 'logs', size_bytes: 123, sha256: 'abc' }] }
+    const run = { id: 'run-1', kind: 'agent', state: 'running', subprocess_type: 'direct', github_repository_id: 42, updated_at: '2026-11-29T00:00:00Z', artifacts: [{ id: 'artifact-1', kind: 'logs', size_bytes: 15, sha256: '328c11d19dd3367443614e8a49747e653ac777daacf640dec9cbfe9413b2ee2c' }] }
     if (route.request().method() === 'POST') {
       cancellationCalls++
       cancellationRequested = true
@@ -21,6 +21,25 @@ test('shows agent runs in the list, board and detail', async ({ page }) => {
     }
     const body = route.request().url().includes('/run-1') ? { ...run, ...(cancellationRequested ? { desired_state: 'cancelled' } : {}) } : { items: [run], total: 1, limit: 20, offset: 0 }
     await route.fulfill({ json: body })
+  })
+  await page.route('**/v1/tenants/tenant-1/workload-runs/run-1/artifacts/artifact-1/download-ticket', (route) => route.fulfill({
+    status: 201,
+    json: { ticket: 'one-artifact-ticket', expires_at: new Date(Date.now() + 60_000).toISOString(), size_bytes: 15,
+      sha256: '328c11d19dd3367443614e8a49747e653ac777daacf640dec9cbfe9413b2ee2c', kind: 'logs',
+      download_url: 'https://artifacts.rp-1.example.test/v1/workload-artifacts/artifact-1' },
+  }))
+  await page.route('https://artifacts.rp-1.example.test/v1/workload-artifacts/artifact-1', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
+      'Access-Control-Allow-Origin': 'http://127.0.0.1:4173', 'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Max-Age': '300',
+    } })
+    expect(route.request().headers().authorization).toBe('Bearer one-artifact-ticket')
+    expect(route.request().method()).toBe('GET')
+    return route.fulfill({ status: 200, body: 'sample artifact', headers: {
+      'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
+      'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, X-Hako-Artifact-SHA256',
+      'Content-Length': '15', 'X-Hako-Artifact-SHA256': '328c11d19dd3367443614e8a49747e653ac777daacf640dec9cbfe9413b2ee2c',
+    } })
   })
   await page.goto('/tenants/tenant-1/runs')
   await expect(page.getByRole('link', { name: 'run-1' })).toBeVisible()
@@ -30,11 +49,48 @@ test('shows agent runs in the list, board and detail', async ({ page }) => {
   await page.getByRole('link', { name: 'run-1' }).click()
   await expect(page.getByRole('heading', { name: 'run-1' })).toBeVisible()
   await expect(page.getByText('状態 running')).toBeVisible()
-  await expect(page.getByText('logs — 123 bytes — SHA-256 abc')).toBeVisible()
+  await expect(page.getByText('logs — 15 bytes — SHA-256 328c11d19dd3367443614e8a49747e653ac777daacf640dec9cbfe9413b2ee2c')).toBeVisible()
+  const artifactDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'ダウンロード' }).click()
+  expect((await artifactDownload).suggestedFilename()).toBe('artifact-1')
+  await expect(page.getByText('成果物を検証してダウンロードしました。')).toBeVisible()
   await page.getByRole('button', { name: 'Runをキャンセル' }).click()
-  await expect(page.getByRole('status')).toHaveText('キャンセルを受け付けました。状態を確認しています。')
+  await expect(page.getByText('キャンセルを受け付けました。状態を確認しています。')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Runをキャンセル' })).toHaveCount(0)
   expect(cancellationCalls).toBe(1)
+})
+
+test('refuses a workload artifact whose downloaded bytes do not match the advertised digest', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('oidc.user:https://issuer.example.test:test-client', JSON.stringify({
+      access_token: 'test-token', token_type: 'Bearer', expires_at: Math.floor(Date.now() / 1000) + 3600,
+      profile: { sub: 'test-user' },
+    }))
+  })
+  const digest = '328c11d19dd3367443614e8a49747e653ac777daacf640dec9cbfe9413b2ee2c'
+  await page.route('**/v1/tenants/tenant-digest/workload-runs/run-digest', (route) => route.fulfill({ json: {
+    id: 'run-digest', kind: 'agent', state: 'succeeded', subprocess_type: 'direct', updated_at: '2026-11-29T00:00:00Z',
+    artifacts: [{ id: 'artifact-digest', kind: 'logs', size_bytes: 15, sha256: digest }],
+  } }))
+  await page.route('**/artifacts/artifact-digest/download-ticket', (route) => route.fulfill({ status: 201, json: {
+    ticket: 'digest-ticket', expires_at: new Date(Date.now() + 60_000).toISOString(), size_bytes: 15, sha256: digest, kind: 'logs',
+    download_url: 'https://artifacts.rp-1.example.test/v1/workload-artifacts/artifact-digest',
+  } }))
+  await page.route('https://artifacts.rp-1.example.test/v1/workload-artifacts/artifact-digest', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
+      'Access-Control-Allow-Origin': 'http://127.0.0.1:4173', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization',
+    } })
+    return route.fulfill({ status: 200, body: 'corrupt artifact', headers: {
+      'Access-Control-Allow-Origin': 'http://127.0.0.1:4173', 'Access-Control-Expose-Headers': 'Content-Length, X-Hako-Artifact-SHA256',
+      'Content-Length': '15', 'X-Hako-Artifact-SHA256': digest,
+    } })
+  })
+  let downloaded = false
+  page.on('download', () => { downloaded = true })
+  await page.goto('/tenants/tenant-digest/runs/run-digest')
+  await page.getByRole('button', { name: 'ダウンロード' }).click()
+  await expect(page.getByRole('alert')).toHaveText('成果物の整合性を確認できなかったため、ダウンロードを中止しました。')
+  expect(downloaded).toBe(false)
 })
 
 test('shows access denied and does not expose cached data after logout', async ({ page }) => {

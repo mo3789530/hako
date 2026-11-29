@@ -345,7 +345,9 @@ func TestWorkloadRunRoutesEnforceTenantAndRequesterVisibility(t *testing.T) {
 		WorkloadRunID: "run_owned_member", State: "pull_request_created", BaseBranch: "main", BranchName: "hako/proposal-api",
 		BranchCommitSHA: strings.Repeat("d", 40), PullRequestNumber: 23}}
 	handler = NewHandler(verifier, pool, WorkspaceCreateConfig{WorkloadRunsEnabled: true,
-		ResourcePlaneWorkspaceSessionKeyResolver: keyResolver, AgentProposalPublicationSubmitter: publicationSubmitter})
+		ResourcePlaneWorkspaceSessionKeyResolver: keyResolver,
+		ResourcePlaneArtifactGatewayOrigins: map[domain.ResourcePlaneID]string{"rp_runs_a": "https://artifacts-rp-runs-a.example.test"},
+		AgentProposalPublicationSubmitter: publicationSubmitter})
 	queuedSubmission := request("runs-member", http.MethodPost, "/v1/tenants/tenant_runs_a/workload-runs/run_owned_member/agent-publication/publish")
 	if queuedSubmission.Code != http.StatusAccepted || queuedSubmission.Header().Get("Cache-Control") != "no-store" ||
 		!strings.Contains(queuedSubmission.Body.String(), `"state":"verification_queued"`) || publicationSubmitter.calls != 0 {
@@ -494,7 +496,8 @@ func TestWorkloadRunRoutesEnforceTenantAndRequesterVisibility(t *testing.T) {
 	artifactTicketPath := "/v1/tenants/tenant_runs_a/workload-runs/run_owned_member/artifacts/artifact_run_detail/download-ticket"
 	ticketRecorder := request("runs-member", http.MethodPost, artifactTicketPath)
 	var artifactTicket workloadArtifactTicketResponse
-	if ticketRecorder.Code != http.StatusCreated || json.Unmarshal(ticketRecorder.Body.Bytes(), &artifactTicket) != nil || artifactTicket.Ticket == "" {
+	if ticketRecorder.Code != http.StatusCreated || json.Unmarshal(ticketRecorder.Body.Bytes(), &artifactTicket) != nil || artifactTicket.Ticket == "" ||
+		artifactTicket.DownloadURL != "https://artifacts-rp-runs-a.example.test/v1/workload-artifacts/artifact_run_detail" {
 		t.Fatalf("create artifact download ticket = HTTP %d %s", ticketRecorder.Code, ticketRecorder.Body.String())
 	}
 	ticketClaims, err := workloadartifactaccess.Verify(artifactTicket.Ticket, artifactKey, time.Now().UTC())

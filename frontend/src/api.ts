@@ -6,11 +6,14 @@ export class APIError extends Error {
 
 export function apiErrorMessage(error: unknown, resource: string): string {
   if (!(error instanceof APIError)) return `${resource}を取得できませんでした。`
+  if (error.code === 'artifact_unavailable') return 'この成果物のブラウザー配信は有効でないか、現在ダウンロードできません。'
+  if (error.code === 'artifact_integrity_mismatch') return '成果物の整合性を確認できなかったため、ダウンロードを中止しました。'
   switch (error.status) {
     case 403: return 'アクセス権限がありません。'
     case 404: return `${resource}が見つからないか、アクセスできません。`
     case 409: return '状態が更新されました。最新の情報を再読み込みしてください。'
     case 429: return 'リクエストが多すぎます。少し待ってから再読み込みしてください。'
+    case 502: return resource === '成果物' ? '成果物の配信または整合性検証に失敗しました。時間をおいて再試行してください。' : 'サービスを一時的に利用できません。時間をおいて再読み込みしてください。'
     default: return error.status >= 500 ? 'サービスを一時的に利用できません。時間をおいて再読み込みしてください。' : `${resource}を取得できませんでした。`
   }
 }

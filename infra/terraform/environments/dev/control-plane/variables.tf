@@ -108,6 +108,18 @@ variable "resource_plane_artifact_cleanup_secret_arns" {
   default     = {}
 }
 
+variable "resource_plane_artifact_gateway_origins" {
+  description = "Trusted browser-download HTTPS origins keyed by Resource Plane. Configure the Console origin in each matching Gateway's allowed_origins as well."
+  type        = map(string)
+  default     = {}
+}
+
+variable "resource_plane_workspace_session_secret_arns" {
+  description = "Dedicated Workspace Session HMAC Secret ARNs keyed by Resource Plane; these keys also sign one-artifact browser download tickets."
+  type        = map(string)
+  default     = {}
+}
+
 variable "resource_plane_health_report_throttle_rate" {
   description = "API Gateway requests per second for Resource Plane health reports."
   type        = number

@@ -31,11 +31,12 @@ var (
 )
 
 type workloadArtifactTicketResponse struct {
-	Ticket    string    `json:"ticket"`
-	ExpiresAt time.Time `json:"expires_at"`
-	SizeBytes int64     `json:"size_bytes"`
-	SHA256    string    `json:"sha256"`
-	Kind      string    `json:"kind"`
+	Ticket      string    `json:"ticket"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	SizeBytes   int64     `json:"size_bytes"`
+	SHA256      string    `json:"sha256"`
+	Kind        string    `json:"kind"`
+	DownloadURL string    `json:"download_url,omitempty"`
 }
 
 type workloadArtifactAccessGrant struct {
@@ -49,7 +50,8 @@ type workloadArtifactAccessResult struct {
 	Kind       string `json:"kind"`
 }
 
-func createWorkloadArtifactAccessTicket(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver) echo.HandlerFunc {
+func createWorkloadArtifactAccessTicket(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver,
+	gatewayOrigins map[domain.ResourcePlaneID]string) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		user, ok := HakoUserFromContext(c)
 		if !ok || pool == nil || resolveKey == nil {
@@ -95,9 +97,25 @@ func createWorkloadArtifactAccessTicket(pool transaction.Beginner, resolveKey Re
 			return databaseUnavailable(c)
 		}
 		c.Response().Header().Set("Cache-Control", "no-store")
-		return c.JSON(http.StatusCreated, workloadArtifactTicketResponse{Ticket: ticket, ExpiresAt: time.Unix(claims.ExpiresAt, 0).UTC(),
-			SizeBytes: artifact.SizeBytes, SHA256: artifact.SHA256, Kind: artifact.Kind})
+		response := workloadArtifactTicketResponse{Ticket: ticket, ExpiresAt: time.Unix(claims.ExpiresAt, 0).UTC(),
+			SizeBytes: artifact.SizeBytes, SHA256: artifact.SHA256, Kind: artifact.Kind}
+		if origin, configured := gatewayOrigins[stored.ResourcePlaneID]; configured {
+			response.DownloadURL, err = workloadArtifactGatewayURL(origin, artifact.ID)
+			if err != nil {
+				return databaseUnavailable(c)
+			}
+		}
+		return c.JSON(http.StatusCreated, response)
 	}
+}
+
+func workloadArtifactGatewayURL(origin, artifactID string) (string, error) {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Path != "" ||
+		parsed.RawQuery != "" || parsed.Fragment != "" || !workloadArtifactAccessID.MatchString(artifactID) {
+		return "", errors.New("invalid Workload artifact Gateway origin")
+	}
+	return url.JoinPath(parsed.String(), "/v1/workload-artifacts/", url.PathEscape(artifactID))
 }
 
 func lookupVisibleWorkloadArtifact(ctx context.Context, pool transaction.Beginner, userID domain.UserID, tenantID domain.TenantID,

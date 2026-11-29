@@ -123,6 +123,43 @@ run "coding_agent_run_creation_remains_default_off" {
     condition     = aws_lambda_function.api.environment[0].variables["HAKO_CODING_AGENT_RUNS_ENABLED"] == "false"
     error_message = "Coding Agent capability exposure must remain disabled by default."
   }
+
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables["HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS"] == "{}"
+    error_message = "Browser artifact delivery must remain disabled until trusted per-Plane HTTPS origins are configured."
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables["HAKO_RESOURCE_PLANE_WORKSPACE_SESSION_SECRET_ARNS"] == "{}"
+    error_message = "Resource Plane Workspace Session credentials must remain disabled by default."
+  }
+}
+
+run "artifact_gateway_origin_is_mapped_by_resource_plane" {
+  command = plan
+
+  variables {
+    aws_region           = "ap-northeast-1"
+    api_lambda_zip_path  = "variables.tf"
+    cognito_issuer_url   = "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_Example123"
+    cognito_user_pool_id = "ap-northeast-1_Example123"
+    resource_plane_artifact_gateway_origins = {
+      rp-test = "https://artifacts-rp-test.example.test"
+    }
+    resource_plane_workspace_session_secret_arns = {
+      "rp-test" = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:hako/rp-test/workspace-session"
+    }
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables["HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS"] == jsonencode({ "rp-test" = "https://artifacts-rp-test.example.test" })
+    error_message = "The API must receive the exact configured Gateway origin associated with its Resource Plane."
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables["HAKO_RESOURCE_PLANE_WORKSPACE_SESSION_SECRET_ARNS"] == jsonencode({ "rp-test" = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:hako/rp-test/workspace-session" }) && strcontains(aws_iam_role_policy.api_lambda.policy, "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:hako/rp-test/workspace-session")
+    error_message = "The API must read only the explicitly configured per-Plane Workspace Session Secret."
+  }
 }
 
 run "coding_agent_run_creation_requires_workload_run_creation" {

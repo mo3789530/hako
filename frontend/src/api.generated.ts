@@ -135,6 +135,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant_id}/workload-runs/{run_id}/artifacts/{artifact_id}/download-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a short-lived ticket for one visible workload artifact
+         * @description The optional download_url is generated from trusted Resource Plane configuration and is only present when browser delivery is configured.
+         */
+        post: operations["createWorkloadArtifactDownloadTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant_id}/workload-runs/{run_id}/cancel": {
         parameters: {
             query?: never;
@@ -249,6 +269,17 @@ export interface components {
             expires_at?: string;
             /** Format: date-time */
             created_at: string;
+        };
+        WorkloadArtifactDownloadTicket: {
+            ticket: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: int64 */
+            size_bytes: number;
+            sha256: string;
+            kind: string;
+            /** Format: uri */
+            download_url?: string;
         };
         WorkloadRun: {
             id: string;
@@ -579,6 +610,42 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    createWorkloadArtifactDownloadTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                run_id: components["parameters"]["RunId"];
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Short-lived, single-artifact access ticket and integrity metadata */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkloadArtifactDownloadTicket"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Artifact is not available for download */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             500: components["responses"]["ServerError"];
         };
     };

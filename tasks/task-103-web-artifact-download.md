@@ -1,7 +1,11 @@
 # Task 103 — Web Console Workload Artifact Download
 
-Status: Blocked on an approved browser delivery contract. Parent: Task 87 and
-Task 101 FE-09. Priority: P2.
+Status: Local implementation complete. The Control Plane resolves a trusted
+HTTPS Gateway origin by Resource Plane, and the Gateway permits only configured
+Console origins for artifact CORS. Browser delivery remains disabled by default
+until operators configure the exact origin, Gateway allowed origin, Workspace
+Session Secret, and artifact bucket/prefix. Parent: Task 87 and Task 101 FE-09.
+Priority: P2.
 
 ## Goal
 
@@ -11,25 +15,25 @@ integrity, authorization, and no-Control-Plane-proxy guarantees.
 
 ## Implementation tasks
 
-1. [blocked] Define how the authenticated Console obtains the correct Resource Plane
+1. [x] Define how the authenticated Console obtains the correct Resource Plane
    Gateway origin without exposing internal S3 references or accepting a
-   caller-selected origin. Reuse the existing short-lived artifact ticket.
-   Existing Gateway delivery is Resource Plane-scoped and configured for the
-   CLI via `HAKO_ARTIFACT_GATEWAY_URL`; the browser has no authorized public
-   Gateway discovery or routing contract. A deployable ingress decision is
-   needed before implementation.
-2. [blocked] Add a same-origin, tenant-scoped download handoff or an explicitly
-   configured browser-accessible Gateway route. Enforce TLS, origin/host
-   allowlisting, ticket expiry, artifact ID binding, response size, and digest.
-3. [blocked] Add OpenAPI and generated frontend API types for the chosen handoff.
-4. [blocked] Add download actions to Run detail and tests for authorization denial,
-   expired/mismatched ticket, Gateway errors, digest mismatch, and successful
-   download.
+   caller-selected origin. `HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS` is a
+   trusted per-Plane HTTPS map; the ticket API constructs the exact artifact
+   URL. The Control Plane reads the per-Plane Workspace Session HMAC Secret
+   through a dedicated IAM allowlist.
+2. [x] Add direct browser delivery through the Resource Plane Gateway. The
+   Gateway requires TLS and a one-artifact short-lived bearer ticket; CORS
+   preflight permits only exact configured HTTPS origins and the Authorization
+   header. The Console rejects redirects, checks identity/size/expiry, and
+   verifies response and computed SHA-256 before saving bytes.
+3. [x] Add the ticket operation to OpenAPI and regenerate frontend API types.
+4. [x] Add download actions to Run detail and Playwright coverage for successful
+   download and digest mismatch. Existing API/Gateway tests cover Tenant
+   authorization, one-artifact ticket binding, TLS, and origin denial.
 
-## Dependencies
+## Deployment acceptance
 
-Task 87's ticket and Gateway stream are implemented. The browser delivery
-contract and deployed Gateway reachability/CORS policy are not defined, so do
-not expose a raw Gateway origin from user input or proxy large artifact bodies
-through the Control Plane by default.
-
+Terraform accepts the trusted origin map and exact Secret ARN map, both empty
+by default. Each Resource Plane must configure its Gateway `allowed_origins`
+with the Console HTTPS origin and enable its artifact bucket/prefix. No AWS
+deployment, public DNS, or live S3 download was performed.

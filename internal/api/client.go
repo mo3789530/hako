@@ -177,11 +177,12 @@ type WorkloadRunListResult struct {
 }
 
 type WorkloadArtifactDownloadTicket struct {
-	Ticket    string    `json:"ticket"`
-	ExpiresAt time.Time `json:"expires_at"`
-	SizeBytes int64     `json:"size_bytes"`
-	SHA256    string    `json:"sha256"`
-	Kind      string    `json:"kind"`
+	Ticket      string    `json:"ticket"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	SizeBytes   int64     `json:"size_bytes"`
+	SHA256      string    `json:"sha256"`
+	Kind        string    `json:"kind"`
+	DownloadURL string    `json:"download_url,omitempty"`
 }
 
 type WorkloadRunCreateRequest struct {

@@ -210,6 +210,38 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workload-runs/{run_id}/artifacts/{artifact_id}/download-ticket:
+    post:
+      operationId: createWorkloadArtifactDownloadTicket
+      summary: Create a short-lived ticket for one visible workload artifact
+      description: The optional download_url is generated from trusted Resource Plane configuration and is only present when browser delivery is configured.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/RunId'
+        - name: artifact_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Short-lived, single-artifact access ticket and integrity metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadArtifactDownloadTicket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Artifact is not available for download
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /v1/tenants/{tenant_id}/workload-runs/{run_id}/cancel:
     post:
       operationId: cancelWorkloadRun
@@ -481,6 +513,29 @@ components:
         created_at:
           type: string
           format: date-time
+    WorkloadArtifactDownloadTicket:
+      type: object
+      additionalProperties: false
+      required: [ticket, expires_at, size_bytes, sha256, kind]
+      properties:
+        ticket:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 104857600
+        sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        kind:
+          type: string
+        download_url:
+          type: string
+          format: uri
     WorkloadRun:
       type: object
       additionalProperties: false

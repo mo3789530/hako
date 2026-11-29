@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mo3789530/hako/internal/workloadartifactaccess"
@@ -52,8 +53,34 @@ func (g *Gateway) serveArtifact(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "HTTPS is required", http.StatusUpgradeRequired)
 		return
 	}
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.Method != http.MethodGet {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		http.Error(w, "invalid artifact route", http.StatusBadRequest)
+		return
+	}
+	origin := r.Header.Get("Origin")
+	if origin != "" {
+		if !allowedOrigin(origin, g.origins) {
+			http.Error(w, "artifact origin is not allowed", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Add("Vary", "Origin")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization")
+		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Disposition, X-Hako-Artifact-SHA256")
+		w.Header().Set("Access-Control-Max-Age", "300")
+	}
+	if r.Method == http.MethodOptions {
+		if origin == "" || !strings.EqualFold(strings.TrimSpace(r.Header.Get("Access-Control-Request-Method")), http.MethodGet) ||
+			!artifactAuthorizationRequested(r.Header.Get("Access-Control-Request-Headers")) {
+			http.Error(w, "invalid artifact preflight", http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	artifactID := r.PathValue("artifact_id")
@@ -82,6 +109,14 @@ func (g *Gateway) serveArtifact(w http.ResponseWriter, r *http.Request) {
 	if _, err := io.CopyN(w, object, grant.SizeBytes); err != nil {
 		g.logger.Warn("Workload artifact stream ended early", "failure_class", "artifact_stream", "resource_plane_id", g.config.ResourcePlaneID)
 	}
+}
+
+func artifactAuthorizationRequested(raw string) bool {
+	parts := strings.Split(raw, ",")
+	if len(parts) != 1 {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(parts[0]), "authorization")
 }
 
 func validArtifactGrant(grant workloadartifactaccess.Grant) bool {

@@ -938,6 +938,11 @@ resource "aws_iam_role_policy" "api_lambda" {
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
         Resource = sort(values(var.resource_plane_artifact_cleanup_secret_arns))
+        }], length(var.resource_plane_workspace_session_secret_arns) == 0 ? [] : [{
+        Sid      = "ReadConfiguredResourcePlaneWorkspaceSessionSecrets"
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = sort(values(var.resource_plane_workspace_session_secret_arns))
     }])
   })
 }
@@ -977,31 +982,33 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = {
-      HAKO_COGNITO_ISSUER                              = var.cognito_issuer_url
-      HAKO_COGNITO_CLIENT_ID                           = aws_cognito_user_pool_client.cli.id
-      HAKO_DSQL_HOST                                   = "${aws_dsql_cluster.control_plane.identifier}.dsql.${var.aws_region}.on.aws"
-      HAKO_DSQL_USER                                   = "hako_api"
-      HAKO_DSQL_DATABASE                               = "postgres"
-      HAKO_DEFAULT_WORKSPACE_IMAGE                     = var.default_workspace_image
-      HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS             = var.default_workspace_runtime_class
-      HAKO_WORKLOAD_RUNS_ENABLED                       = tostring(var.enable_workload_run_creation)
-      HAKO_CODING_AGENT_RUNS_ENABLED                   = tostring(var.enable_coding_agent_run_creation)
-      HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED           = tostring(var.enable_webhook_workload_triggers)
-      HAKO_GITHUB_APP_MANAGEMENT_ENABLED               = tostring(var.enable_webhook_workload_triggers)
-      HAKO_GITHUB_WEBHOOK_SECRET_ARN                   = var.github_webhook_secret_arn
-      HAKO_TENANT_GITHUB_WEBHOOK_ENABLED               = tostring(var.tenant_github_webhook_enabled)
-      HAKO_GITHUB_APP_SLUG                             = var.github_app_setup_enabled ? var.github_app_slug : ""
-      HAKO_GITHUB_APP_ID                               = var.github_app_setup_enabled ? tostring(var.github_app_id) : ""
-      HAKO_GITHUB_APP_CLIENT_ID                        = var.github_app_setup_enabled ? var.github_app_client_id : ""
-      HAKO_GITHUB_APP_CLIENT_SECRET_ARN                = var.github_app_setup_enabled ? var.github_app_client_secret_arn : ""
-      HAKO_GITHUB_APP_CALLBACK_URL                     = var.github_app_setup_enabled ? var.github_app_callback_url : ""
-      HAKO_RESOURCE_PLANE_HEALTH_REPORT_SECRET_ARNS    = jsonencode(var.resource_plane_health_report_secret_arns)
-      HAKO_RESOURCE_PLANE_WORKLOAD_SPEC_SECRET_ARNS    = jsonencode(var.resource_plane_workload_spec_secret_arns)
-      HAKO_RESOURCE_PLANE_ARTIFACT_CLEANUP_SECRET_ARNS = jsonencode(var.resource_plane_artifact_cleanup_secret_arns)
-      HAKO_TENANT_GITHUB_OAUTH_BROKER_URL              = var.enable_github_broker_service ? var.github_broker_private_url : ""
-      HAKO_TENANT_GITHUB_OAUTH_CLIENT_CERT_SECRET_ARN  = var.enable_github_broker_service ? var.github_broker_api_client_cert_secret_arn : ""
-      HAKO_TENANT_GITHUB_OAUTH_CLIENT_KEY_SECRET_ARN   = var.enable_github_broker_service ? var.github_broker_api_client_key_secret_arn : ""
-      HAKO_TENANT_GITHUB_OAUTH_BROKER_CA_SECRET_ARN    = var.enable_github_broker_service ? var.github_broker_api_ca_secret_arn : ""
+      HAKO_COGNITO_ISSUER                               = var.cognito_issuer_url
+      HAKO_COGNITO_CLIENT_ID                            = aws_cognito_user_pool_client.cli.id
+      HAKO_DSQL_HOST                                    = "${aws_dsql_cluster.control_plane.identifier}.dsql.${var.aws_region}.on.aws"
+      HAKO_DSQL_USER                                    = "hako_api"
+      HAKO_DSQL_DATABASE                                = "postgres"
+      HAKO_DEFAULT_WORKSPACE_IMAGE                      = var.default_workspace_image
+      HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS              = var.default_workspace_runtime_class
+      HAKO_WORKLOAD_RUNS_ENABLED                        = tostring(var.enable_workload_run_creation)
+      HAKO_CODING_AGENT_RUNS_ENABLED                    = tostring(var.enable_coding_agent_run_creation)
+      HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED            = tostring(var.enable_webhook_workload_triggers)
+      HAKO_GITHUB_APP_MANAGEMENT_ENABLED                = tostring(var.enable_webhook_workload_triggers)
+      HAKO_GITHUB_WEBHOOK_SECRET_ARN                    = var.github_webhook_secret_arn
+      HAKO_TENANT_GITHUB_WEBHOOK_ENABLED                = tostring(var.tenant_github_webhook_enabled)
+      HAKO_GITHUB_APP_SLUG                              = var.github_app_setup_enabled ? var.github_app_slug : ""
+      HAKO_GITHUB_APP_ID                                = var.github_app_setup_enabled ? tostring(var.github_app_id) : ""
+      HAKO_GITHUB_APP_CLIENT_ID                         = var.github_app_setup_enabled ? var.github_app_client_id : ""
+      HAKO_GITHUB_APP_CLIENT_SECRET_ARN                 = var.github_app_setup_enabled ? var.github_app_client_secret_arn : ""
+      HAKO_GITHUB_APP_CALLBACK_URL                      = var.github_app_setup_enabled ? var.github_app_callback_url : ""
+      HAKO_RESOURCE_PLANE_HEALTH_REPORT_SECRET_ARNS     = jsonencode(var.resource_plane_health_report_secret_arns)
+      HAKO_RESOURCE_PLANE_WORKLOAD_SPEC_SECRET_ARNS     = jsonencode(var.resource_plane_workload_spec_secret_arns)
+      HAKO_RESOURCE_PLANE_ARTIFACT_CLEANUP_SECRET_ARNS  = jsonencode(var.resource_plane_artifact_cleanup_secret_arns)
+      HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS      = jsonencode(var.resource_plane_artifact_gateway_origins)
+      HAKO_RESOURCE_PLANE_WORKSPACE_SESSION_SECRET_ARNS = jsonencode(var.resource_plane_workspace_session_secret_arns)
+      HAKO_TENANT_GITHUB_OAUTH_BROKER_URL               = var.enable_github_broker_service ? var.github_broker_private_url : ""
+      HAKO_TENANT_GITHUB_OAUTH_CLIENT_CERT_SECRET_ARN   = var.enable_github_broker_service ? var.github_broker_api_client_cert_secret_arn : ""
+      HAKO_TENANT_GITHUB_OAUTH_CLIENT_KEY_SECRET_ARN    = var.enable_github_broker_service ? var.github_broker_api_client_key_secret_arn : ""
+      HAKO_TENANT_GITHUB_OAUTH_BROKER_CA_SECRET_ARN     = var.enable_github_broker_service ? var.github_broker_api_ca_secret_arn : ""
     }
   }
 
@@ -1035,32 +1042,34 @@ resource "aws_lambda_function" "api_image" {
 
   environment {
     variables = {
-      HAKO_COGNITO_ISSUER                              = var.cognito_issuer_url
-      HAKO_COGNITO_CLIENT_ID                           = aws_cognito_user_pool_client.cli.id
-      HAKO_DSQL_HOST                                   = "${aws_dsql_cluster.control_plane.identifier}.dsql.${var.aws_region}.on.aws"
-      HAKO_DSQL_USER                                   = "hako_api"
-      HAKO_DSQL_DATABASE                               = "postgres"
-      HAKO_DEFAULT_WORKSPACE_IMAGE                     = var.default_workspace_image
-      HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS             = var.default_workspace_runtime_class
-      HAKO_WORKLOAD_RUNS_ENABLED                       = tostring(var.enable_workload_run_creation)
-      HAKO_CODING_AGENT_RUNS_ENABLED                   = tostring(var.enable_coding_agent_run_creation)
-      HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED           = tostring(var.enable_webhook_workload_triggers)
-      HAKO_GITHUB_APP_MANAGEMENT_ENABLED               = tostring(var.enable_webhook_workload_triggers)
-      HAKO_API_HTTP_MODE                               = "true"
-      HAKO_GITHUB_WEBHOOK_SECRET_ARN                   = var.github_webhook_secret_arn
-      HAKO_TENANT_GITHUB_WEBHOOK_ENABLED               = tostring(var.tenant_github_webhook_enabled)
-      HAKO_GITHUB_APP_SLUG                             = var.github_app_setup_enabled ? var.github_app_slug : ""
-      HAKO_GITHUB_APP_ID                               = var.github_app_setup_enabled ? tostring(var.github_app_id) : ""
-      HAKO_GITHUB_APP_CLIENT_ID                        = var.github_app_setup_enabled ? var.github_app_client_id : ""
-      HAKO_GITHUB_APP_CLIENT_SECRET_ARN                = var.github_app_setup_enabled ? var.github_app_client_secret_arn : ""
-      HAKO_GITHUB_APP_CALLBACK_URL                     = var.github_app_setup_enabled ? var.github_app_callback_url : ""
-      HAKO_RESOURCE_PLANE_HEALTH_REPORT_SECRET_ARNS    = jsonencode(var.resource_plane_health_report_secret_arns)
-      HAKO_RESOURCE_PLANE_WORKLOAD_SPEC_SECRET_ARNS    = jsonencode(var.resource_plane_workload_spec_secret_arns)
-      HAKO_RESOURCE_PLANE_ARTIFACT_CLEANUP_SECRET_ARNS = jsonencode(var.resource_plane_artifact_cleanup_secret_arns)
-      HAKO_TENANT_GITHUB_OAUTH_BROKER_URL              = var.enable_github_broker_service ? var.github_broker_private_url : ""
-      HAKO_TENANT_GITHUB_OAUTH_CLIENT_CERT_SECRET_ARN  = var.enable_github_broker_service ? var.github_broker_api_client_cert_secret_arn : ""
-      HAKO_TENANT_GITHUB_OAUTH_CLIENT_KEY_SECRET_ARN   = var.enable_github_broker_service ? var.github_broker_api_client_key_secret_arn : ""
-      HAKO_TENANT_GITHUB_OAUTH_BROKER_CA_SECRET_ARN    = var.enable_github_broker_service ? var.github_broker_api_ca_secret_arn : ""
+      HAKO_COGNITO_ISSUER                               = var.cognito_issuer_url
+      HAKO_COGNITO_CLIENT_ID                            = aws_cognito_user_pool_client.cli.id
+      HAKO_DSQL_HOST                                    = "${aws_dsql_cluster.control_plane.identifier}.dsql.${var.aws_region}.on.aws"
+      HAKO_DSQL_USER                                    = "hako_api"
+      HAKO_DSQL_DATABASE                                = "postgres"
+      HAKO_DEFAULT_WORKSPACE_IMAGE                      = var.default_workspace_image
+      HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS              = var.default_workspace_runtime_class
+      HAKO_WORKLOAD_RUNS_ENABLED                        = tostring(var.enable_workload_run_creation)
+      HAKO_CODING_AGENT_RUNS_ENABLED                    = tostring(var.enable_coding_agent_run_creation)
+      HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED            = tostring(var.enable_webhook_workload_triggers)
+      HAKO_GITHUB_APP_MANAGEMENT_ENABLED                = tostring(var.enable_webhook_workload_triggers)
+      HAKO_API_HTTP_MODE                                = "true"
+      HAKO_GITHUB_WEBHOOK_SECRET_ARN                    = var.github_webhook_secret_arn
+      HAKO_TENANT_GITHUB_WEBHOOK_ENABLED                = tostring(var.tenant_github_webhook_enabled)
+      HAKO_GITHUB_APP_SLUG                              = var.github_app_setup_enabled ? var.github_app_slug : ""
+      HAKO_GITHUB_APP_ID                                = var.github_app_setup_enabled ? tostring(var.github_app_id) : ""
+      HAKO_GITHUB_APP_CLIENT_ID                         = var.github_app_setup_enabled ? var.github_app_client_id : ""
+      HAKO_GITHUB_APP_CLIENT_SECRET_ARN                 = var.github_app_setup_enabled ? var.github_app_client_secret_arn : ""
+      HAKO_GITHUB_APP_CALLBACK_URL                      = var.github_app_setup_enabled ? var.github_app_callback_url : ""
+      HAKO_RESOURCE_PLANE_HEALTH_REPORT_SECRET_ARNS     = jsonencode(var.resource_plane_health_report_secret_arns)
+      HAKO_RESOURCE_PLANE_WORKLOAD_SPEC_SECRET_ARNS     = jsonencode(var.resource_plane_workload_spec_secret_arns)
+      HAKO_RESOURCE_PLANE_ARTIFACT_CLEANUP_SECRET_ARNS  = jsonencode(var.resource_plane_artifact_cleanup_secret_arns)
+      HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS      = jsonencode(var.resource_plane_artifact_gateway_origins)
+      HAKO_RESOURCE_PLANE_WORKSPACE_SESSION_SECRET_ARNS = jsonencode(var.resource_plane_workspace_session_secret_arns)
+      HAKO_TENANT_GITHUB_OAUTH_BROKER_URL               = var.enable_github_broker_service ? var.github_broker_private_url : ""
+      HAKO_TENANT_GITHUB_OAUTH_CLIENT_CERT_SECRET_ARN   = var.enable_github_broker_service ? var.github_broker_api_client_cert_secret_arn : ""
+      HAKO_TENANT_GITHUB_OAUTH_CLIENT_KEY_SECRET_ARN    = var.enable_github_broker_service ? var.github_broker_api_client_key_secret_arn : ""
+      HAKO_TENANT_GITHUB_OAUTH_BROKER_CA_SECRET_ARN     = var.enable_github_broker_service ? var.github_broker_api_ca_secret_arn : ""
     }
   }
 
