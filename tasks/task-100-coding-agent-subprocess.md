@@ -12,4 +12,4 @@
 8. [blocked] 項目 7 の Spec Kit 実行 Adapter が未成立のため、AgentCore 実行と組み合わせ検証は開始できない。対応 Runtime と Coding Agent の Capability 登録後に再開。
 9. [blocked] 保存層は再起動後のアーカイブ復元を検証するが、Spec Kit Workflow State を含む Checkpoint 形式と復元先 Runtime の取込処理が未定義。項目 7・8 の実装後に PoC。
 10. [partial / blocked] Issue command の Direct/Spec Kit 選択は実装済み。Task 101 から利用する Owner/Admin 向け Direct Run 作成 endpoint と Web 起点 task 保存・認可・冪等性を実装した（2026-11-29）。GitHub Actions reusable Action と Spec Kit 承認・再開 API は未実装。この repository に既存 reusable Action や GitHub OIDC を Hako Run 作成権限へ結び付ける認証契約がなく、安全な認証方式を定義する必要がある。承認 API は項目 7〜9 の Spec Kit Adapter/Checkpoint 状態契約後に再開。
-11. [x] Task 101 の `frontend/` に Runtime・Coding Agent・Subprocess の選択 UI と Spec Kit 工程のプレビューを実装。既存 Workload 一覧・詳細・Kanban と同じ画面に統合した。Run 作成 API と Spec Kit 進捗・承認の実接続は項目 10 と Task 101 FE-06/07 に残る。
+11. [x] Task 101 の `frontend/` に Runtime・Coding Agent・Subprocess の選択 UI と Spec Kit 工程のプレビューを実装。既存 Workload 一覧・詳細・Kanban と統合。Task 101 FE-06 でサーバーが許可した Direct 構成の Run 作成まで接続済み。Spec Kit 進捗・承認の実接続は項目 7〜10 と FE-07 に残る。
