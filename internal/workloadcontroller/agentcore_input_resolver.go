@@ -82,7 +82,8 @@ func (r *BrokeredAgentCoreInvocationResolver) ResolveAgentCoreInvocation(ctx con
 	}
 
 	return AgentCoreInvocationInput{Specification: spec, Request: workloadagentcore.InvocationRequest{
-		Command: command, RepositoryID: spec.GitHubRepositoryID, CommitSHA: spec.CommitSHA,
+		Subprocess: spec.Subprocess,
+		Command:    command, RepositoryID: spec.GitHubRepositoryID, CommitSHA: spec.CommitSHA,
 		SourceSHA256: spec.SourceDigest, Task: prompt, SourceArchive: content,
 	}}, nil
 }

@@ -38,7 +38,7 @@ var (
 )
 
 const runColumns = `id, tenant_id, kind, COALESCE(requested_by, ''), COALESCE(github_installation_id, 0),
-COALESCE(correlation_id, ''), COALESCE(github_repository_id, 0), COALESCE(github_integration_id, ''), COALESCE(github_config_revision, 0), COALESCE(github_credential_generation, 0), COALESCE(commit_sha, ''), ref, trigger_event, trigger_branch, runtime_class, trust_level,
+COALESCE(correlation_id, ''), COALESCE(github_repository_id, 0), COALESCE(github_integration_id, ''), COALESCE(github_config_revision, 0), COALESCE(github_credential_generation, 0), COALESCE(commit_sha, ''), ref, trigger_event, trigger_branch, runtime_class, subprocess_type, subprocess_version, COALESCE(checkpoint_ref, ''), trust_level,
 desired_state, state, COALESCE(resource_plane_id, ''), idempotency_key, request_hash, timeout_seconds,
 timeout_at, started_at, completed_at, COALESCE(error_code, ''), revision, created_at, updated_at`
 
@@ -50,6 +50,12 @@ func CreateOrGet(ctx context.Context, tx pgx.Tx, run domain.WorkloadRun) (domain
 		return domain.WorkloadRun{}, false, errors.New("transaction is required")
 	}
 	now := run.CreatedAt
+	if run.SubprocessType == "" {
+		run.SubprocessType = "direct"
+	}
+	if run.SubprocessVersion == "" {
+		run.SubprocessVersion = "1"
+	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
@@ -117,6 +123,16 @@ func CreateOrGet(ctx context.Context, tx pgx.Tx, run domain.WorkloadRun) (domain
 	if err != nil {
 		return domain.WorkloadRun{}, false, fmt.Errorf("fingerprint Workload Run request: %w", err)
 	}
+	if run.SubprocessType != "direct" {
+		requestHash, err = idempotency.Fingerprint(struct {
+			BaseHash          string
+			SubprocessType    string
+			SubprocessVersion string
+		}{requestHash, run.SubprocessType, run.SubprocessVersion})
+		if err != nil {
+			return domain.WorkloadRun{}, false, fmt.Errorf("fingerprint Workload Run subprocess: %w", err)
+		}
+	}
 	run.RequestHash = requestHash
 	if existing, err := GetByIdempotencyKey(ctx, tx, run.TenantID, run.IdempotencyKey); err == nil {
 		if existing.RequestHash != requestHash {
@@ -167,12 +183,12 @@ func CreateOrGet(ctx context.Context, tx pgx.Tx, run domain.WorkloadRun) (domain
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO workload_runs
 		(id, tenant_id, kind, requested_by, github_installation_id, correlation_id, github_repository_id, github_integration_id, github_config_revision, github_credential_generation, commit_sha, ref, trigger_event, trigger_branch,
-		 runtime_class, trust_level, desired_state, state, resource_plane_id, idempotency_key, request_hash,
+		 runtime_class, subprocess_type, subprocess_version, trust_level, desired_state, state, resource_plane_id, idempotency_key, request_hash,
 		 timeout_seconds, timeout_at, revision, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'running', 'pending', $17, $18, $19, $20, $21, 1, $22, $22)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'running', 'pending', $19, $20, $21, $22, $23, 1, $24, $24)
 		ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`,
 		run.ID, run.TenantID, run.Kind, requestedBy, installationID, correlationID, repositoryID, integrationID, configRevision, credentialGeneration, commitSHA, run.Ref,
-		run.TriggerEvent, run.TriggerBranch, run.RuntimeClass, run.TrustLevel, resourcePlaneID, run.IdempotencyKey, requestHash, run.TimeoutSeconds, run.TimeoutAt, run.CreatedAt)
+		run.TriggerEvent, run.TriggerBranch, run.RuntimeClass, run.SubprocessType, run.SubprocessVersion, run.TrustLevel, resourcePlaneID, run.IdempotencyKey, requestHash, run.TimeoutSeconds, run.TimeoutAt, run.CreatedAt)
 	if err != nil {
 		return domain.WorkloadRun{}, false, fmt.Errorf("create Workload Run: %w", err)
 	}
@@ -297,6 +313,10 @@ func reserveConcurrentRunSlot(ctx context.Context, tx pgx.Tx, run domain.Workloa
 }
 
 func validateRun(run domain.WorkloadRun) error {
+	if (run.SubprocessType != "" && run.SubprocessType != "direct" && run.SubprocessType != "speckit") ||
+		(run.SubprocessVersion != "" && run.SubprocessVersion != "1") {
+		return errors.New("Workload Run subprocess is unsupported")
+	}
 	if run.ID == "" || run.TenantID == "" || run.RuntimeClass == "" || run.IdempotencyKey == "" {
 		return errors.New("Workload Run ID, Tenant, runtime class, and idempotency key are required")
 	}
@@ -709,7 +729,7 @@ func scanRun(row rowScanner) (domain.WorkloadRun, error) {
 	var run domain.WorkloadRun
 	var requestedBy, commitSHA, resourcePlaneID string
 	err := row.Scan(&run.ID, &run.TenantID, &run.Kind, &requestedBy, &run.GitHubInstallation, &run.CorrelationID,
-		&run.GitHubRepository, &run.GitHubIntegrationID, &run.GitHubConfigRevision, &run.GitHubCredentialGeneration, &commitSHA, &run.Ref, &run.TriggerEvent, &run.TriggerBranch, &run.RuntimeClass, &run.TrustLevel, &run.DesiredState,
+		&run.GitHubRepository, &run.GitHubIntegrationID, &run.GitHubConfigRevision, &run.GitHubCredentialGeneration, &commitSHA, &run.Ref, &run.TriggerEvent, &run.TriggerBranch, &run.RuntimeClass, &run.SubprocessType, &run.SubprocessVersion, &run.CheckpointRef, &run.TrustLevel, &run.DesiredState,
 		&run.State, &resourcePlaneID, &run.IdempotencyKey, &run.RequestHash, &run.TimeoutSeconds, &run.TimeoutAt, &run.StartedAt,
 		&run.CompletedAt, &run.ErrorCode, &run.Revision, &run.CreatedAt, &run.UpdatedAt)
 	if err != nil {

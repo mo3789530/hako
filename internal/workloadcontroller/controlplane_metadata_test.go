@@ -119,6 +119,15 @@ func TestValidExecutionMetadataRequiresImmutableRunInterval(t *testing.T) {
 	if !validExecutionMetadata(valid, now) {
 		t.Fatal("valid immutable Run interval was rejected")
 	}
+	v5 := valid
+	v5.SchemaVersion, v5.Kind, v5.SubprocessType, v5.SubprocessVersion = workloadSpecSchemaV5, domain.WorkloadJob, "direct", "1"
+	if !validExecutionMetadata(v5, now) {
+		t.Fatal("valid Subprocess metadata was rejected")
+	}
+	v5.SubprocessType = "unknown"
+	if validExecutionMetadata(v5, now) {
+		t.Fatal("unknown Subprocess metadata was accepted")
+	}
 	agent := valid
 	agent.SchemaVersion, agent.Kind, agent.TriggerEvent, agent.TriggerBranch = workloadSpecSchemaV3, domain.WorkloadAgent, "issue_comment", "main"
 	if !validExecutionMetadata(agent, now) {

@@ -35,6 +35,8 @@ type ExecutionMetadata struct {
 	TriggerEvent         string
 	TriggerBranch        string
 	RuntimeClass         string
+	SubprocessType       string
+	SubprocessVersion    string
 	TrustLevel           domain.WorkloadTrustLevel
 	RequestedAt          time.Time
 	Deadline             time.Time
@@ -57,6 +59,7 @@ func ResolveExecutionMetadata(ctx context.Context, tx pgx.Tx, resourcePlaneID do
 		       wr.github_installation_id, wr.github_repository_id, repo.owner_login, repo.repository_name,
 		       COALESCE(wr.github_integration_id, ''), COALESCE(wr.github_config_revision, 0),
 		       COALESCE(wr.github_credential_generation, 0), wr.commit_sha, wr.ref, wr.trigger_event, wr.trigger_branch, wr.runtime_class,
+	       wr.subprocess_type, wr.subprocess_version,
 		       wr.trust_level, wr.created_at, wr.timeout_at,
 	       proposal.agent_run_id, proposal.agent_attempt_id, proposal.proposal_artifact_id,
 	       proposal.proposal_sha256, proposal.base_commit_sha
@@ -139,7 +142,7 @@ func ResolveExecutionMetadata(ctx context.Context, tx pgx.Tx, resourcePlaneID do
 		&result.Kind, &result.TenantID, &result.WorkloadRunID, &result.AttemptID, &result.Generation, &result.ResourcePlaneID, &result.CorrelationID,
 		&result.GitHubInstallationID, &result.GitHubRepositoryID, &result.GitHubOwner, &result.GitHubRepository,
 		&result.GitHubIntegrationID, &result.GitHubConfigRevision, &result.GitHubCredentialGen,
-		&result.CommitSHA, &result.Ref, &result.TriggerEvent, &result.TriggerBranch, &result.RuntimeClass, &result.TrustLevel, &result.RequestedAt, &result.Deadline,
+		&result.CommitSHA, &result.Ref, &result.TriggerEvent, &result.TriggerBranch, &result.RuntimeClass, &result.SubprocessType, &result.SubprocessVersion, &result.TrustLevel, &result.RequestedAt, &result.Deadline,
 		&proposalAgentRunID, &proposalAgentAttemptID, &proposalArtifactID, &proposalSHA256, &proposalBaseCommitSHA)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ExecutionMetadata{}, ErrExecutionSpecNotFound

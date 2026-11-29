@@ -30,6 +30,8 @@ func TestValidateRunRequiresSafeRepositoryIdentityAndTimeout(t *testing.T) {
 		{"invalid commit", func(run *domain.WorkloadRun) { run.CommitSHA = strings.Repeat("z", 40) }},
 		{"oversized timeout", func(run *domain.WorkloadRun) { run.TimeoutSeconds = int64(MaxTimeout/time.Second) + 1 }},
 		{"invalid trust", func(run *domain.WorkloadRun) { run.TrustLevel = "admin" }},
+		{"unsupported subprocess", func(run *domain.WorkloadRun) { run.SubprocessType = "unknown" }},
+		{"unsupported subprocess version", func(run *domain.WorkloadRun) { run.SubprocessType, run.SubprocessVersion = "direct", "2" }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

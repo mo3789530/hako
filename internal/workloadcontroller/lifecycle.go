@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mo3789530/hako/internal/domain"
+	"github.com/mo3789530/hako/internal/workloadagentcore"
 	"github.com/mo3789530/hako/internal/workloadjobs"
 	"github.com/mo3789530/hako/internal/workloadjournal"
 )
@@ -27,6 +28,7 @@ var (
 // Specification is supplied by an authenticated trusted resolver, not the
 // command message. The resolver owns authorization and source staging.
 type Specification struct {
+	Subprocess               workloadagentcore.SubprocessSpec
 	Identity                 workloadjournal.Command
 	Kind                     domain.WorkloadKind
 	ImageDigest              string

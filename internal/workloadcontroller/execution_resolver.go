@@ -9,6 +9,7 @@ import (
 
 	"github.com/mo3789530/hako/internal/domain"
 	"github.com/mo3789530/hako/internal/workloadagent"
+	"github.com/mo3789530/hako/internal/workloadagentcore"
 	"github.com/mo3789530/hako/internal/workloadjournal"
 	"github.com/mo3789530/hako/internal/workloadsource"
 )
@@ -128,8 +129,9 @@ func (r *MetadataSpecificationResolver) Resolve(ctx context.Context, id workload
 		return Specification{}, ErrExecutionMaterialization
 	}
 	spec := Specification{Identity: id, ImageDigest: profile.ImageDigest, SourceDigest: source.Digest,
-		Kind:      kind,
-		CommitSHA: metadata.CommitSHA, TriggerEvent: metadata.TriggerEvent, TriggerBranch: metadata.TriggerBranch, CorrelationID: metadata.CorrelationID,
+		Subprocess: workloadagentcore.SubprocessSpec{Type: metadata.SubprocessType, Version: metadata.SubprocessVersion},
+		Kind:       kind,
+		CommitSHA:  metadata.CommitSHA, TriggerEvent: metadata.TriggerEvent, TriggerBranch: metadata.TriggerBranch, CorrelationID: metadata.CorrelationID,
 		RequestedAt: metadata.RequestedAt.UTC(), Deadline: metadata.Deadline.UTC(),
 		ArtifactPrefix: source.ArtifactPrefix, ImageIdentifier: profile.ImageIdentifier, ImageVersion: profile.ImageVersion,
 		JobMemoryLimitMB: profile.JobMemoryLimitMB, JobCPULimitMillis: profile.JobCPULimitMillis,

@@ -109,6 +109,11 @@ class RuntimeTests(unittest.TestCase):
         duplicated = self.body[:-1] + b',"schema_version":1}'
         with self.assertRaises(InvocationInputError):
             parse_invocation(duplicated)
+        direct = {**self.request, "subprocess": {"type": "direct", "version": "1"}}
+        self.assertEqual(parse_invocation(json.dumps(direct).encode())[2], "Update app")
+        unsupported = {**self.request, "subprocess": {"type": "speckit", "version": "1"}}
+        with self.assertRaises(InvocationInputError):
+            parse_invocation(json.dumps(unsupported).encode())
         bad = dict(self.request)
         bad["attempt"] = {**self.request["attempt"], "source_sha256": "0" * 64}
         with self.assertRaises(ValueError):

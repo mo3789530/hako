@@ -36,6 +36,21 @@ type agentCoreWorkerInvoker struct {
 	release      chan struct{}
 }
 
+type agentCoreWorkerSubprocess struct {
+	result workloadagentcore.ProcessResult
+	err    error
+}
+
+func (agentCoreWorkerSubprocess) Name() string { return "direct" }
+
+func (s agentCoreWorkerSubprocess) Start(context.Context, workloadagentcore.ProcessRequest) (workloadagentcore.ProcessResult, error) {
+	return s.result, s.err
+}
+
+func (s agentCoreWorkerSubprocess) Resume(context.Context, workloadagentcore.ResumeRequest) (workloadagentcore.ProcessResult, error) {
+	return s.result, s.err
+}
+
 func (i *agentCoreWorkerInvoker) Invoke(ctx context.Context, _ workloadagentcore.Runtime, _ string, _ []byte) ([]byte, error) {
 	i.calls++
 	if i.started != nil {
@@ -120,7 +135,7 @@ func (p *agentCoreWorkerPublisher) Publish(_ context.Context, result workloadjob
 	return p.err
 }
 
-func newAgentCoreWorkerFixture(t *testing.T, stopErr error) (*AgentCoreWorkloadWorker, *journalDB,
+func newAgentCoreWorkerFixture(t *testing.T, stopErr error, subprocess ...workloadagentcore.SubprocessSpec) (*AgentCoreWorkloadWorker, *journalDB,
 	workloadjournal.Command, *agentCoreWorkerInvoker, *agentCoreWorkerStopper, *agentCoreWorkerPublisher, *time.Time) {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -135,6 +150,9 @@ func newAgentCoreWorkerFixture(t *testing.T, stopErr error) (*AgentCoreWorkloadW
 		GitHubInstallationID: 71, GitHubRepositoryID: 97, AgentTaskContextSHA256: strings.Repeat("c", 64),
 		TriggerEvent: "issue_comment", TriggerBranch: "main", CorrelationID: "req_12345678-1234-1234-1234-123456789abc",
 		Deadline: now.Add(time.Hour), ArtifactPrefix: "s3://artifacts/prefix/tenant_worker/run_worker/attempt_worker/"}
+	if len(subprocess) > 0 {
+		spec.Subprocess = subprocess[0]
+	}
 	specHash, err := specificationHash(spec, command)
 	if err != nil {
 		t.Fatal(err)
@@ -179,6 +197,52 @@ func newAgentCoreWorkerFixture(t *testing.T, stopErr error) (*AgentCoreWorkloadW
 	}
 	_ = prepared
 	return worker, db, command, invoker, stopper, publisher, &clock
+}
+
+func TestAgentCoreWorkloadWorkerFailsUnsupportedSubprocessWithoutInvokingRuntime(t *testing.T) {
+	worker, _, command, invoker, stopper, publisher, _ := newAgentCoreWorkerFixture(t, nil,
+		workloadagentcore.SubprocessSpec{Type: "speckit", Version: "1"})
+	result, err := worker.Run(context.Background(), command)
+	if err != nil || result.Journal.ExecutionState != workloadjournal.Failed || result.Journal.CleanupState != workloadjournal.CleanupConfirmed {
+		t.Fatalf("unsupported subprocess result=%+v err=%v", result.Journal, err)
+	}
+	if invoker.calls != 0 || stopper.calls != 1 || len(publisher.results) != 1 || publisher.results[0].ErrorCode != "subprocess_unsupported" {
+		t.Fatalf("mismatched subprocess caused side effects: invoke=%d stop=%d publish=%d", invoker.calls, stopper.calls, len(publisher.results))
+	}
+}
+
+func TestAgentCoreWorkloadWorkerMapsSubprocessStartOutcomesToSafeWorkloadFailures(t *testing.T) {
+	tests := []struct {
+		name     string
+		result   workloadagentcore.ProcessResult
+		startErr error
+		wantCode string
+	}{
+		{name: "failed", result: workloadagentcore.ProcessResult{State: workloadagentcore.ProcessFailed, Error: "private detail"}, wantCode: "subprocess_failed"},
+		{name: "waiting approval", result: workloadagentcore.ProcessResult{State: workloadagentcore.ProcessWaiting,
+			Approval: &workloadagentcore.ApprovalRequest{Revision: 1, Summary: "private approval"}}, wantCode: "subprocess_waiting_unsupported"},
+		{name: "completed without result", result: workloadagentcore.ProcessResult{State: workloadagentcore.ProcessDone}, wantCode: "subprocess_completed_without_result"},
+		{name: "unknown state", result: workloadagentcore.ProcessResult{State: "unknown"}, wantCode: "subprocess_invalid_state"},
+		{name: "adapter error", result: workloadagentcore.ProcessResult{Error: "private detail"}, startErr: errors.New("private adapter error"), wantCode: "subprocess_start_failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			worker, _, command, invoker, stopper, publisher, _ := newAgentCoreWorkerFixture(t, nil)
+			registry, err := workloadagentcore.NewSubprocessRegistry(agentCoreWorkerSubprocess{result: tt.result, err: tt.startErr})
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker.config.Subprocesses = registry
+			completed, err := worker.Run(context.Background(), command)
+			if err != nil || completed.Journal.ExecutionState != workloadjournal.Failed || completed.Journal.CleanupState != workloadjournal.CleanupConfirmed {
+				t.Fatalf("subprocess outcome was not finalized safely: journal=%+v err=%v", completed.Journal, err)
+			}
+			if invoker.calls != 0 || stopper.calls != 1 || len(publisher.results) != 1 || publisher.results[0].ErrorCode != tt.wantCode ||
+				strings.Contains(publisher.results[0].ErrorCode, "private") {
+				t.Fatalf("subprocess outcome leaked or invoked Runtime: invoke=%d stop=%d result=%+v", invoker.calls, stopper.calls, publisher.results)
+			}
+		})
+	}
 }
 
 func mustJournalSnapshot(t *testing.T, store *journalDB, command workloadjournal.Command) workloadjournal.Snapshot {

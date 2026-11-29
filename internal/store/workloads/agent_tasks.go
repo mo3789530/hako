@@ -88,6 +88,8 @@ func createOrGetFromIssueComment(ctx context.Context, tx pgx.Tx, integrationID, 
 	run.TriggerBranch = issue.DefaultRef
 	run.RuntimeClass = "standard"
 	run.TrustLevel = domain.WorkloadUntrusted
+	run.SubprocessType = authorization.SubprocessType
+	run.SubprocessVersion = "1"
 	run.CorrelationID = correlationID
 	run.CreatedAt = run.CreatedAt.UTC()
 	run.IdempotencyKey = WebhookDeliveryIdempotencyKey(integrationID, deliveryID)

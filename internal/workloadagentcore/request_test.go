@@ -23,6 +23,15 @@ func TestEncodeInvocationRequestBindsDigestAndAllAttemptPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	input.Subprocess = SubprocessSpec{Type: "direct", Version: "1"}
+	explicit, err := EncodeInvocationRequest(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var explicitEnvelope runtimeInvocationEnvelope
+	if err := json.Unmarshal(explicit, &explicitEnvelope); err != nil || explicitEnvelope.Subprocess.Type != "direct" {
+		t.Fatalf("explicit Direct was not carried to the runtime: %+v, %v", explicitEnvelope, err)
+	}
 	var got runtimeInvocationEnvelope
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
@@ -54,6 +63,9 @@ func TestEncodeInvocationRequestRejectsInvalidPinsAndArchive(t *testing.T) {
 		func(v *InvocationRequest) { v.Task = string(make([]byte, maxInvocationTaskBytes+1)) },
 		func(v *InvocationRequest) { v.Task = string([]byte{0xff}) },
 		func(v *InvocationRequest) { v.SourceArchive = nil },
+		func(v *InvocationRequest) { v.Subprocess.Type = "speckit" },
+		func(v *InvocationRequest) { v.Subprocess.Version = "2" },
+		func(v *InvocationRequest) { v.Subprocess.Config = json.RawMessage("{}") },
 	} {
 		candidate := base
 		mutate(&candidate)

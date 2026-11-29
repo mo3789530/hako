@@ -221,12 +221,13 @@ type RepositoryPreviewProcessor func(context.Context, pgx.Tx, domain.TenantID, s
 // create a Run: callers must still resolve and pin an immutable commit before
 // persisting any work.
 type IssueCommentAgentAuthorization struct {
-	TenantID     domain.TenantID
-	UserID       string
-	Installation int64
-	Repository   githubwebhook.RepositoryRef
-	IssueNumber  int64
-	CommentID    int64
+	TenantID       domain.TenantID
+	UserID         string
+	Installation   int64
+	Repository     githubwebhook.RepositoryRef
+	IssueNumber    int64
+	CommentID      int64
+	SubprocessType string
 }
 
 // AuthorizeIssueCommentAgentCommand revalidates the current installation,
@@ -276,6 +277,13 @@ func authorizeIssueCommentAgentCommand(ctx context.Context, tx pgx.Tx, integrati
 		event.IssueComment.AgentCommand != githubwebhook.AgentCommandImplement || !allowedIssueCommentAssociation(event.IssueComment.AuthorAssociation) {
 		return IssueCommentAgentAuthorization{}, false, nil
 	}
+	subprocessType := event.IssueComment.SubprocessType
+	if subprocessType == "" {
+		subprocessType = "direct"
+	}
+	if subprocessType != "direct" && subprocessType != "speckit" {
+		return IssueCommentAgentAuthorization{}, false, nil
+	}
 	allowed, err := authorizeStoredTenantEvent(ctx, tx, integrationID, generation, event)
 	if err != nil || !allowed {
 		return IssueCommentAgentAuthorization{}, false, err
@@ -309,7 +317,8 @@ func authorizeIssueCommentAgentCommand(ctx context.Context, tx pgx.Tx, integrati
 		return IssueCommentAgentAuthorization{}, false, nil
 	}
 	return IssueCommentAgentAuthorization{TenantID: domain.TenantID(tenantID), UserID: userID, Installation: event.InstallationID,
-		Repository: *event.Repository, IssueNumber: event.IssueComment.IssueNumber, CommentID: event.IssueComment.CommentID}, true, nil
+		Repository: *event.Repository, IssueNumber: event.IssueComment.IssueNumber, CommentID: event.IssueComment.CommentID,
+		SubprocessType: subprocessType}, true, nil
 }
 
 func allowedIssueCommentAssociation(association string) bool {

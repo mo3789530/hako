@@ -15,6 +15,7 @@ import (
 
 	"github.com/mo3789530/hako/internal/domain"
 	"github.com/mo3789530/hako/internal/workloadagent"
+	"github.com/mo3789530/hako/internal/workloadagentcore"
 	"github.com/mo3789530/hako/internal/workloadjournal"
 	"github.com/mo3789530/hako/internal/workloadsource"
 )
@@ -59,7 +60,7 @@ func newAgentCoreResolverFixture(t *testing.T) (*journalDB, workloadjournal.Comm
 		RepositoryID: 44, IssueNumber: 71, CommentID: 82, DefaultBranch: "main", CommitSHA: strings.Repeat("b", 40),
 		Title: "Add a feature", Body: "Please implement the bounded request."}
 	task.ContextSHA256 = workloadagent.AgentTaskContextSHA256(task)
-	spec := Specification{Identity: command, Kind: domain.WorkloadAgent, ImageDigest: strings.Repeat("a", 64),
+	spec := Specification{Identity: command, Kind: domain.WorkloadAgent, Subprocess: workloadagentcore.SubprocessSpec{Type: "direct"}, ImageDigest: strings.Repeat("a", 64),
 		SourceDigest: hex.EncodeToString(sourceSum[:]), CommitSHA: task.CommitSHA, GitHubIntegrationID: task.IntegrationID,
 		GitHubInstallationID: task.InstallationID, GitHubRepositoryID: task.RepositoryID,
 		AgentTaskContextSHA256: task.ContextSHA256, TriggerEvent: "issue_comment", TriggerBranch: task.DefaultBranch,

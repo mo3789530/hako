@@ -23,10 +23,16 @@ const (
 var commitDigestPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
 var sourceDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-// InvocationRequest contains only immutable attempt pins, bounded task text,
-// and the digest-verified source archive. Callers must derive it from trusted
-// Hako state and an authorized source materializer; it is not an auth token.
+type SubprocessSpec struct {
+	Type    string          `json:"type"`
+	Version string          `json:"version,omitempty"`
+	Config  json.RawMessage `json:"config,omitempty"`
+}
+
+// InvocationRequest contains trusted execution inputs and a digest-verified
+// source archive. It does not grant authorization.
 type InvocationRequest struct {
+	Subprocess    SubprocessSpec
 	Command       workloadjournal.Command
 	RepositoryID  int64
 	CommitSHA     string
@@ -37,6 +43,7 @@ type InvocationRequest struct {
 
 type runtimeInvocationEnvelope struct {
 	SchemaVersion int                `json:"schema_version"`
+	Subprocess     SubprocessSpec     `json:"subprocess,omitempty"`
 	Attempt       runtimeAttemptPins `json:"attempt"`
 	Task          string             `json:"task"`
 	SourceArchive string             `json:"source_archive_base64"`
@@ -57,6 +64,12 @@ type runtimeAttemptPins struct {
 // accepted by coding-agent/src/hako_coding_agent/runtime.py. It always verifies
 // the archive bytes against the already authorized source digest.
 func EncodeInvocationRequest(input InvocationRequest) ([]byte, error) {
+	// The v1 guest protocol only implements Direct.
+	process := input.Subprocess
+	if (process.Type != "" && process.Type != "direct") ||
+		(process.Version != "" && process.Version != "1") || len(process.Config) != 0 {
+		return nil, errors.New("AgentCore invocation subprocess is unsupported")
+	}
 	if _, err := SessionID(input.Command); err != nil || input.RepositoryID < 1 ||
 		!commitDigestPattern.MatchString(input.CommitSHA) || !sourceDigestPattern.MatchString(input.SourceSHA256) ||
 		len(input.Task) == 0 || len(input.Task) > maxInvocationTaskBytes || !utf8.ValidString(input.Task) ||
@@ -73,7 +86,7 @@ func EncodeInvocationRequest(input InvocationRequest) ([]byte, error) {
 	if len(encoded) > maxInvocationBodyBytes {
 		return nil, errors.New("AgentCore source archive exceeds request limit")
 	}
-	envelope := runtimeInvocationEnvelope{SchemaVersion: 1,
+	envelope := runtimeInvocationEnvelope{SchemaVersion: 1, Subprocess: process,
 		Attempt: runtimeAttemptPins{TenantID: input.Command.TenantID, RunID: input.Command.WorkloadRunID,
 			AttemptID: input.Command.AttemptID, ResourcePlaneID: input.Command.ResourcePlaneID,
 			Generation: input.Command.Generation, RepositoryID: input.RepositoryID,

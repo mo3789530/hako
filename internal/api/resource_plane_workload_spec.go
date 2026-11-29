@@ -17,7 +17,7 @@ import (
 )
 
 const workloadSpecRequestIDHeader = "X-Hako-Request-ID"
-const resourcePlaneWorkloadSpecSchemaVersion = 4
+const resourcePlaneWorkloadSpecSchemaVersion = 5
 
 var workloadSpecRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 
@@ -47,6 +47,8 @@ type resourcePlaneWorkloadSpecResponse struct {
 	TriggerEvent         string                             `json:"trigger_event,omitempty"`
 	TriggerBranch        string                             `json:"trigger_branch,omitempty"`
 	RuntimeClass         string                             `json:"runtime_class"`
+	SubprocessType       string                             `json:"subprocess_type"`
+	SubprocessVersion    string                             `json:"subprocess_version"`
 	TrustLevel           domain.WorkloadTrustLevel          `json:"trust_level"`
 	RequestedAt          time.Time                          `json:"requested_at"`
 	Deadline             time.Time                          `json:"deadline"`
@@ -123,7 +125,7 @@ func getResourcePlaneWorkloadSpecification(pool transaction.Beginner, resolveKey
 			GitHubIntegrationID: metadata.GitHubIntegrationID, GitHubConfigRevision: metadata.GitHubConfigRevision,
 			GitHubCredentialGen: metadata.GitHubCredentialGen, CommitSHA: metadata.CommitSHA,
 			Ref: metadata.Ref, TriggerEvent: metadata.TriggerEvent, TriggerBranch: metadata.TriggerBranch,
-			RuntimeClass: metadata.RuntimeClass, TrustLevel: metadata.TrustLevel,
+			RuntimeClass: metadata.RuntimeClass, SubprocessType: metadata.SubprocessType, SubprocessVersion: metadata.SubprocessVersion, TrustLevel: metadata.TrustLevel,
 			RequestedAt: metadata.RequestedAt.UTC(), Deadline: metadata.Deadline.UTC(), ProposalVerification: proposal,
 		})
 	}

@@ -32,13 +32,14 @@ type AgentCoreInvocationResolver interface {
 }
 
 type AgentCoreWorkloadWorkerConfig struct {
-	Journal   workloadjournal.Store
-	Inputs    AgentCoreInvocationResolver
-	Invoker   workloadagentcore.RuntimeInvoker
-	Stopper   workloadagentcore.RuntimeSessionStopper
-	Artifacts workloadagent.AttemptChangeBundleWriter
-	Publisher ResultPublisher
-	LeaseTTL  time.Duration
+	Journal      workloadjournal.Store
+	Inputs       AgentCoreInvocationResolver
+	Invoker      workloadagentcore.RuntimeInvoker
+	Stopper      workloadagentcore.RuntimeSessionStopper
+	Artifacts    workloadagent.AttemptChangeBundleWriter
+	Publisher    ResultPublisher
+	Subprocesses *workloadagentcore.SubprocessRegistry
+	LeaseTTL     time.Duration
 	// LeaseHeartbeatInterval defaults to one third of LeaseTTL. Tests may set
 	// a shorter interval to exercise failure fencing without waiting minutes.
 	LeaseHeartbeatInterval time.Duration
@@ -59,6 +60,13 @@ func NewAgentCoreWorkloadWorker(config AgentCoreWorkloadWorkerConfig) (*AgentCor
 	}
 	if config.LeaseTTL == 0 {
 		config.LeaseTTL = 20 * time.Minute
+	}
+	if config.Subprocesses == nil {
+		registry, err := workloadagentcore.NewSubprocessRegistry(workloadagentcore.DirectSubprocess{})
+		if err != nil {
+			return nil, ErrAgentCoreWorker
+		}
+		config.Subprocesses = registry
 	}
 	// The invocation API permits up to 15 minutes. Keep a bounded safety margin
 	// in the lease for response handling, result checkpoint, stop and publish.
@@ -159,9 +167,12 @@ func (w *AgentCoreWorkloadWorker) runLeased(ctx context.Context, command workloa
 	}
 	if current.Journal.ExecutionState == workloadjournal.Launching {
 		var result workloadjobs.WorkloadResult
+		process, processErr := w.config.Subprocesses.Resolve(spec.Subprocess)
 		switch {
 		case current.Journal.CancelRequested:
 			result = agentCoreFailureResult(spec, domain.WorkloadCancelled, "cancelled", w.config.Now())
+		case processErr != nil:
+			result = agentCoreFailureResult(spec, domain.WorkloadFailed, "subprocess_unsupported", w.config.Now())
 		case !w.config.Now().Before(spec.Deadline):
 			result = agentCoreFailureResult(spec, domain.WorkloadTimedOut, "job_timeout", w.config.Now())
 		default:
@@ -170,30 +181,39 @@ func (w *AgentCoreWorkloadWorker) runLeased(ctx context.Context, command workloa
 			if resolveErr != nil || specErr != nil || resolvedHash != current.Journal.SpecificationHash || resolved.Request.Command != command {
 				return current, ErrAgentCoreWorker
 			}
-			current, err = leaseState.renew(ctx, w.config.Journal, w.config.Now(), w.config.LeaseTTL)
-			if err != nil {
-				return current, ErrAgentCoreWorker
-			}
-			claimed, draft, invokeErr := workloadagentcore.InvokeOnce(ctx, w.config.Journal, current, leaseState.current(),
-				resolved.Request, w.config.Invoker, w.config.Now())
-			if invokeErr != nil {
-				if claimed.ETag == "" || claimed.Journal.ExecutionState != workloadjournal.Running {
+			processResult, startErr := process.Start(ctx, workloadagentcore.ProcessRequest{RunID: command.WorkloadRunID,
+				TenantID: command.TenantID, AttemptID: command.AttemptID, Task: resolved.Request.Task,
+				Config: spec.Subprocess.Config})
+			if startErr != nil {
+				result = agentCoreFailureResult(spec, domain.WorkloadFailed, "subprocess_start_failed", w.config.Now())
+			} else if failureCode := subprocessStartFailureCode(processResult); failureCode != "" {
+				result = agentCoreFailureResult(spec, domain.WorkloadFailed, failureCode, w.config.Now())
+			} else {
+				current, err = leaseState.renew(ctx, w.config.Journal, w.config.Now(), w.config.LeaseTTL)
+				if err != nil {
 					return current, ErrAgentCoreWorker
 				}
-				result = agentCoreFailureResult(spec, domain.WorkloadFailed, "agentcore_invocation_unknown", w.config.Now())
-				if !w.config.Now().Before(spec.Deadline) {
-					result = agentCoreFailureResult(spec, domain.WorkloadTimedOut, "job_timeout", w.config.Now())
+				claimed, draft, invokeErr := workloadagentcore.InvokeOnce(ctx, w.config.Journal, current, leaseState.current(),
+					resolved.Request, w.config.Invoker, w.config.Now())
+				if invokeErr != nil {
+					if claimed.ETag == "" || claimed.Journal.ExecutionState != workloadjournal.Running {
+						return current, ErrAgentCoreWorker
+					}
+					result = agentCoreFailureResult(spec, domain.WorkloadFailed, "agentcore_invocation_unknown", w.config.Now())
+					if !w.config.Now().Before(spec.Deadline) {
+						result = agentCoreFailureResult(spec, domain.WorkloadTimedOut, "job_timeout", w.config.Now())
+					}
+					current = claimed
+				} else {
+					result, err = AgentCoreWorkloadResult(ctx, spec, resolved.Request, draft, w.config.Artifacts, w.config.Now())
+					if err != nil {
+						result = agentCoreFailureResult(spec, domain.WorkloadFailed, "agentcore_artifact_failed", w.config.Now())
+					}
+					if !w.config.Now().Before(spec.Deadline) {
+						result = agentCoreFailureResult(spec, domain.WorkloadTimedOut, "job_timeout", w.config.Now())
+					}
+					current = claimed
 				}
-				current = claimed
-			} else {
-				result, err = AgentCoreWorkloadResult(ctx, spec, resolved.Request, draft, w.config.Artifacts, w.config.Now())
-				if err != nil {
-					result = agentCoreFailureResult(spec, domain.WorkloadFailed, "agentcore_artifact_failed", w.config.Now())
-				}
-				if !w.config.Now().Before(spec.Deadline) {
-					result = agentCoreFailureResult(spec, domain.WorkloadTimedOut, "job_timeout", w.config.Now())
-				}
-				current = claimed
 			}
 		}
 		current, err = leaseState.renew(ctx, w.config.Journal, w.config.Now(), w.config.LeaseTTL)
@@ -254,6 +274,21 @@ func (w *AgentCoreWorkloadWorker) runLeased(ctx context.Context, command workloa
 		return current, ErrAgentCoreWorker
 	}
 	return published, nil
+}
+
+func subprocessStartFailureCode(result workloadagentcore.ProcessResult) string {
+	switch result.State {
+	case workloadagentcore.ProcessRunning:
+		return ""
+	case workloadagentcore.ProcessFailed:
+		return "subprocess_failed"
+	case workloadagentcore.ProcessWaiting:
+		return "subprocess_waiting_unsupported"
+	case workloadagentcore.ProcessDone:
+		return "subprocess_completed_without_result"
+	default:
+		return "subprocess_invalid_state"
+	}
 }
 
 type agentCoreLeaseState struct {
@@ -326,6 +361,13 @@ func decodeAgentCoreWorkloadSpecification(j workloadjournal.Journal) (Specificat
 	}
 	hash, err := specificationHash(spec, identity(j))
 	if err != nil || hash != j.SpecificationHash || spec.Kind != domain.WorkloadAgent {
+		return Specification{}, ErrSpecification
+	}
+	if spec.Subprocess.Type == "" {
+		spec.Subprocess.Type = "direct"
+	}
+	if (spec.Subprocess.Type != "direct" && spec.Subprocess.Type != "speckit") ||
+		(spec.Subprocess.Version != "" && spec.Subprocess.Version != "1") || len(spec.Subprocess.Config) != 0 {
 		return Specification{}, ErrSpecification
 	}
 	return spec, nil

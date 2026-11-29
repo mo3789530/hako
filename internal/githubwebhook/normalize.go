@@ -79,6 +79,7 @@ type IssueCommentRef struct {
 	IsPullRequest     bool         `json:"is_pull_request,omitempty"`
 	AuthorAssociation string       `json:"author_association,omitempty"`
 	AgentCommand      AgentCommand `json:"agent_command,omitempty"`
+	SubprocessType    string       `json:"subprocess_type,omitempty"`
 }
 
 // AgentCommand is a closed set of commands recognized from collaborator
@@ -233,13 +234,14 @@ func Normalize(delivery VerifiedDelivery) (RepositoryEvent, error) {
 		}
 		authorAssociation := normalizeAuthorAssociation(payload.Comment.AuthorAssociation)
 		command := AgentCommand("")
+		subprocessType := ""
 		if isAgentCommandAuthorAssociation(authorAssociation) {
-			command, _ = ParseAgentCommand(payload.Comment.Body)
+			command, subprocessType, _ = parseAgentCommand(payload.Comment.Body)
 		}
 		event.Type = "repository.issue_comment.created"
 		event.Repository, event.InstallationID = repository, payload.Installation.ID
 		event.IssueComment = &IssueCommentRef{IssueNumber: payload.Issue.Number, CommentID: payload.Comment.ID,
-			IsPullRequest: payload.Issue.PullRequest != nil, AuthorAssociation: authorAssociation, AgentCommand: command}
+			IsPullRequest: payload.Issue.PullRequest != nil, AuthorAssociation: authorAssociation, AgentCommand: command, SubprocessType: subprocessType}
 	case "installation":
 		if payload.Installation.ID <= 0 {
 			return RepositoryEvent{}, fmt.Errorf("%w: installation event requires installation ID", ErrInvalidDelivery)
@@ -273,13 +275,24 @@ func Normalize(delivery VerifiedDelivery) (RepositoryEvent, error) {
 // Surrounding whitespace is ignored; arbitrary or appended instructions are
 // never passed through as Agent prompts.
 func ParseAgentCommand(comment string) (AgentCommand, bool) {
+	command, _, ok := parseAgentCommand(comment)
+	return command, ok
+}
+
+func parseAgentCommand(comment string) (AgentCommand, string, bool) {
 	if len(comment) > 128 {
-		return "", false
+		return "", "", false
 	}
-	if strings.TrimSpace(comment) == "/hako implement" {
-		return AgentCommandImplement, true
+	switch strings.TrimSpace(comment) {
+	case "/hako implement":
+		return AgentCommandImplement, "direct", true
+	case "/hako implement --subprocess direct":
+		return AgentCommandImplement, "direct", true
+	case "/hako implement --subprocess speckit":
+		return AgentCommandImplement, "speckit", true
+	default:
+		return "", "", false
 	}
-	return "", false
 }
 
 func isAgentCommandAuthorAssociation(value string) bool {

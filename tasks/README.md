@@ -4,6 +4,8 @@
 
 ## 現在の着手候補
 
+- [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。
+
 - **Task 90 — AgentCore Runtime Coding Agent**：実行バックエンド追加の親タスク。全体状況は[Task 90](task-90-agentcore-coding-agent.md)を参照。
 - **次の依存タスク**：[91 — Runtime・作業領域](task-91-agent-runtime-and-workspace.md) → [92 — ハーネス・モデル](task-92-coding-agent-harness-model.md) および [93 — ソース・変更提案](task-93-agent-source-proposal-contract.md) → [94 — 検証・Terraform](task-94-coding-agent-verification-terraform.md) と [95 — 隔離・資格情報](task-95-agent-isolation-and-credentials.md) → [96 — 運用・E2E](task-96-agentcore-lifecycle-operations.md)。
 - その他の実装・AWS運用ゲートは下記の依存順キューを参照してください。完了済みタスクは[アーカイブ](archive/README.md)にあります。

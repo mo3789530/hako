@@ -34,6 +34,7 @@ const (
 	workloadSpecSchemaV2   = 2
 	workloadSpecSchemaV3   = 3
 	workloadSpecSchemaV4   = 4
+	workloadSpecSchemaV5   = 5
 )
 
 type ControlPlaneExecutionMetadata struct {
@@ -57,6 +58,8 @@ type ControlPlaneExecutionMetadata struct {
 	TriggerEvent         string                        `json:"trigger_event,omitempty"`
 	TriggerBranch        string                        `json:"trigger_branch,omitempty"`
 	RuntimeClass         string                        `json:"runtime_class"`
+	SubprocessType       string                        `json:"subprocess_type,omitempty"`
+	SubprocessVersion    string                        `json:"subprocess_version,omitempty"`
 	TrustLevel           domain.WorkloadTrustLevel     `json:"trust_level"`
 	RequestedAt          time.Time                     `json:"requested_at"`
 	Deadline             time.Time                     `json:"deadline"`
@@ -165,7 +168,7 @@ func (c *ControlPlaneMetadataClient) Resolve(ctx context.Context, id workloadjou
 }
 
 func (m ControlPlaneExecutionMetadata) matches(id workloadjournal.Command) bool {
-	return (m.SchemaVersion == workloadSpecSchemaV1 || m.SchemaVersion == workloadSpecSchemaV2 || m.SchemaVersion == workloadSpecSchemaV3 || m.SchemaVersion == workloadSpecSchemaV4) && m.TenantID == domain.TenantID(id.TenantID) && m.WorkloadRunID == domain.WorkloadRunID(id.WorkloadRunID) &&
+	return (m.SchemaVersion == workloadSpecSchemaV1 || m.SchemaVersion == workloadSpecSchemaV2 || m.SchemaVersion == workloadSpecSchemaV3 || m.SchemaVersion == workloadSpecSchemaV4 || m.SchemaVersion == workloadSpecSchemaV5) && m.TenantID == domain.TenantID(id.TenantID) && m.WorkloadRunID == domain.WorkloadRunID(id.WorkloadRunID) &&
 		m.AttemptID == id.AttemptID && m.Generation == id.Generation && m.ResourcePlaneID == domain.ResourcePlaneID(id.ResourcePlaneID)
 }
 
@@ -190,7 +193,10 @@ func validExecutionMetadata(m ControlPlaneExecutionMetadata, now time.Time) bool
 	}
 	if m.SchemaVersion == workloadSpecSchemaV1 && m.TriggerEvent != "" ||
 		m.SchemaVersion < workloadSpecSchemaV3 && m.Kind != "" ||
-		(m.SchemaVersion == workloadSpecSchemaV3 || m.SchemaVersion == workloadSpecSchemaV4) && m.Kind != domain.WorkloadJob && m.Kind != domain.WorkloadAgent {
+		(m.SchemaVersion == workloadSpecSchemaV3 || m.SchemaVersion == workloadSpecSchemaV4 || m.SchemaVersion == workloadSpecSchemaV5) && m.Kind != domain.WorkloadJob && m.Kind != domain.WorkloadAgent {
+		return false
+	}
+	if m.SchemaVersion >= workloadSpecSchemaV5 && (m.SubprocessType != "direct" && m.SubprocessType != "speckit" || m.SubprocessVersion != "1") {
 		return false
 	}
 	if (m.TriggerEvent == "") != (m.TriggerBranch == "") ||

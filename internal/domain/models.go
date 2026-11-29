@@ -297,6 +297,9 @@ type WorkloadRun struct {
 	TriggerEvent               string                    `json:"trigger_event,omitempty"`
 	TriggerBranch              string                    `json:"trigger_branch,omitempty"`
 	RuntimeClass               string                    `json:"runtime_class"`
+	SubprocessType             string                    `json:"subprocess_type"`
+	SubprocessVersion          string                    `json:"subprocess_version"`
+	CheckpointRef              string                    `json:"-"`
 	TrustLevel                 WorkloadTrustLevel        `json:"trust_level"`
 	DesiredState               WorkloadDesiredState      `json:"desired_state"`
 	State                      WorkloadRunState          `json:"state"`

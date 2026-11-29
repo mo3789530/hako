@@ -66,13 +66,19 @@ def parse_invocation(body: bytes) -> tuple[Attempt, bytes, str]:
         )
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise InvocationInputError("invocation body is not valid JSON") from exc
-    if (
-        not isinstance(request, dict)
-        or set(request) != {"schema_version", "attempt", "task", "source_archive_base64"}
-        or type(request["schema_version"]) is not int
-        or request["schema_version"] != 1
-    ):
+    if not isinstance(request, dict) or set(request) not in (
+        {"schema_version", "attempt", "task", "source_archive_base64"},
+        {"schema_version", "subprocess", "attempt", "task", "source_archive_base64"},
+    ) or type(request.get("schema_version")) is not int or request["schema_version"] != 1:
         raise InvocationInputError("unsupported Hako invocation schema")
+    subprocess = request.get("subprocess")
+    if subprocess is not None and (
+        not isinstance(subprocess, dict)
+        or subprocess.get("type") != "direct"
+        or set(subprocess) - {"type", "version"}
+        or subprocess.get("version", "1") != "1"
+    ):
+        raise InvocationInputError("unsupported Hako subprocess")
     raw_attempt = request["attempt"]
     if not isinstance(raw_attempt, dict) or set(raw_attempt) != _ATTEMPT_FIELDS:
         raise InvocationInputError("Hako attempt identity is invalid")
