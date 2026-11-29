@@ -9,10 +9,11 @@ import (
 type ProcessState string
 
 const (
-	ProcessRunning ProcessState = "running"
-	ProcessWaiting ProcessState = "waiting_approval"
-	ProcessDone    ProcessState = "completed"
-	ProcessFailed  ProcessState = "failed"
+	ProcessRunning   ProcessState = "running"
+	ProcessWaiting   ProcessState = "waiting_approval"
+	ProcessDone      ProcessState = "completed"
+	ProcessFailed    ProcessState = "failed"
+	ProcessCancelled ProcessState = "cancelled"
 )
 
 type ProcessRequest struct {
