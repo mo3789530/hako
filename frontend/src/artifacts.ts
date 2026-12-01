@@ -3,14 +3,27 @@ import type { components } from './api.generated'
 
 const MAX_ARTIFACT_BYTES = 100 * 1024 * 1024
 
-export async function downloadWorkloadArtifact(tenantId: string, runId: string, artifact: components['schemas']['WorkloadArtifact']): Promise<void> {
+export async function downloadWorkloadArtifact(
+  tenantId: string,
+  runId: string,
+  artifact: components['schemas']['WorkloadArtifact'],
+): Promise<void> {
   const ticket = await postAPI<components['schemas']['WorkloadArtifactDownloadTicket']>(
     `/v1/tenants/${encodeURIComponent(tenantId)}/workload-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(artifact.id)}/download-ticket`,
   )
   const expiresAt = Date.parse(ticket.expires_at)
-  if (!ticket.download_url || ticket.size_bytes < 0 || ticket.size_bytes > MAX_ARTIFACT_BYTES || !/^[a-f0-9]{64}$/.test(ticket.sha256) ||
-      ticket.sha256 !== artifact.sha256 || ticket.size_bytes !== artifact.size_bytes || ticket.kind !== artifact.kind ||
-      !Number.isFinite(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + 2 * 60 * 1000 + 30_000) {
+  if (
+    !ticket.download_url ||
+    ticket.size_bytes < 0 ||
+    ticket.size_bytes > MAX_ARTIFACT_BYTES ||
+    !/^[a-f0-9]{64}$/.test(ticket.sha256) ||
+    ticket.sha256 !== artifact.sha256 ||
+    ticket.size_bytes !== artifact.size_bytes ||
+    ticket.kind !== artifact.kind ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt <= Date.now() ||
+    expiresAt > Date.now() + 2 * 60 * 1000 + 30_000
+  ) {
     throw new APIError(409, 'artifact_unavailable')
   }
 
@@ -20,8 +33,14 @@ export async function downloadWorkloadArtifact(tenantId: string, runId: string, 
   } catch {
     throw new APIError(502, 'invalid_artifact_gateway')
   }
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
-      endpoint.pathname !== `/v1/workload-artifacts/${encodeURIComponent(artifact.id)}`) {
+  if (
+    endpoint.protocol !== 'https:' ||
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.search ||
+    endpoint.hash ||
+    endpoint.pathname !== `/v1/workload-artifacts/${encodeURIComponent(artifact.id)}`
+  ) {
     throw new APIError(502, 'invalid_artifact_gateway')
   }
 
@@ -36,9 +55,12 @@ export async function downloadWorkloadArtifact(tenantId: string, runId: string, 
   } catch {
     throw new APIError(502, 'artifact_gateway_unavailable')
   }
-  if (!response.ok) throw new APIError(response.status >= 500 ? 502 : response.status, 'artifact_gateway_failed')
-  if (response.headers.get('Content-Length') !== String(ticket.size_bytes) ||
-      response.headers.get('X-Hako-Artifact-SHA256') !== ticket.sha256) {
+  if (!response.ok)
+    throw new APIError(response.status >= 500 ? 502 : response.status, 'artifact_gateway_failed')
+  if (
+    response.headers.get('Content-Length') !== String(ticket.size_bytes) ||
+    response.headers.get('X-Hako-Artifact-SHA256') !== ticket.sha256
+  ) {
     throw new APIError(502, 'artifact_integrity_mismatch')
   }
   const bytes = new Uint8Array(await response.arrayBuffer())

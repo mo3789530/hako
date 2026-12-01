@@ -41,6 +41,18 @@ type agentCoreWorkerSubprocess struct {
 	err    error
 }
 
+type countingSpeckitWorkerSubprocess struct{ starts int }
+
+func (*countingSpeckitWorkerSubprocess) Name() string { return "speckit" }
+func (s *countingSpeckitWorkerSubprocess) Start(context.Context, workloadagentcore.ProcessRequest) (workloadagentcore.ProcessResult, error) {
+	s.starts++
+	return workloadagentcore.ProcessResult{State: workloadagentcore.ProcessRunning}, nil
+}
+func (s *countingSpeckitWorkerSubprocess) Resume(context.Context, workloadagentcore.ResumeRequest) (workloadagentcore.ProcessResult, error) {
+	s.starts++
+	return workloadagentcore.ProcessResult{State: workloadagentcore.ProcessRunning}, nil
+}
+
 func (agentCoreWorkerSubprocess) Name() string { return "direct" }
 
 func (s agentCoreWorkerSubprocess) Start(context.Context, workloadagentcore.ProcessRequest) (workloadagentcore.ProcessResult, error) {
@@ -176,7 +188,7 @@ func newAgentCoreWorkerFixture(t *testing.T, stopErr error, subprocess ...worklo
 		t.Fatal(err)
 	}
 	input := workloadagentcore.InvocationRequest{Command: command, RepositoryID: spec.GitHubRepositoryID,
-		CommitSHA: spec.CommitSHA, SourceSHA256: spec.SourceDigest, Task: "implement the request", SourceArchive: source}
+		CommitSHA: spec.CommitSHA, SourceSHA256: spec.SourceDigest, Task: "implement the request", SourceArchive: source, Subprocess: spec.Subprocess}
 	requestBody, err := json.Marshal(map[string]any{"schema_version": 1, "attempt": map[string]any{
 		"tenant_id": command.TenantID, "run_id": command.WorkloadRunID, "attempt_id": command.AttemptID,
 		"resource_plane_id": command.ResourcePlaneID, "generation": command.Generation, "repository_id": input.RepositoryID,
@@ -197,6 +209,45 @@ func newAgentCoreWorkerFixture(t *testing.T, stopErr error, subprocess ...worklo
 	}
 	_ = prepared
 	return worker, db, command, invoker, stopper, publisher, &clock
+}
+
+func TestAgentCoreWorkloadWorkerPreflightsRuntimeContractBeforeStartingSubprocess(t *testing.T) {
+	worker, _, command, invoker, stopper, publisher, _ := newAgentCoreWorkerFixture(t, nil,
+		workloadagentcore.SubprocessSpec{Type: "speckit", Version: "1"})
+	process := &countingSpeckitWorkerSubprocess{}
+	registry, err := workloadagentcore.NewSubprocessRegistry(process)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker.config.Subprocesses = registry
+	result, err := worker.Run(context.Background(), command)
+	if err != nil || result.Journal.ExecutionState != workloadjournal.Failed || result.Journal.CleanupState != workloadjournal.CleanupConfirmed {
+		t.Fatalf("unsupported Runtime contract result=%+v err=%v", result.Journal, err)
+	}
+	if process.starts != 0 || invoker.calls != 0 || stopper.calls != 1 || len(publisher.results) != 1 || publisher.results[0].ErrorCode != "subprocess_unsupported" {
+		t.Fatalf("unsupported Runtime contract reached side effects: start=%d invoke=%d stop=%d publish=%d result=%+v",
+			process.starts, invoker.calls, stopper.calls, len(publisher.results), publisher.results)
+	}
+}
+
+func TestAgentCoreWorkloadWorkerRejectsSubprocessRequestMismatchBeforeStartingAdapter(t *testing.T) {
+	worker, _, command, invoker, stopper, publisher, _ := newAgentCoreWorkerFixture(t, nil,
+		workloadagentcore.SubprocessSpec{Type: "speckit", Version: "1"})
+	process := &countingSpeckitWorkerSubprocess{}
+	registry, err := workloadagentcore.NewSubprocessRegistry(process)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker.config.Subprocesses = registry
+	worker.config.Inputs.(*agentCoreWorkerInputResolver).input.Request.Subprocess = workloadagentcore.SubprocessSpec{Type: "direct", Version: "1"}
+	result, err := worker.Run(context.Background(), command)
+	if err != nil || result.Journal.ExecutionState != workloadjournal.Failed || result.Journal.CleanupState != workloadjournal.CleanupConfirmed {
+		t.Fatalf("mismatched invocation subprocess result=%+v err=%v", result.Journal, err)
+	}
+	if process.starts != 0 || invoker.calls != 0 || stopper.calls != 1 || len(publisher.results) != 1 || publisher.results[0].ErrorCode != "subprocess_unsupported" {
+		t.Fatalf("mismatched invocation reached side effects: start=%d invoke=%d stop=%d publish=%d result=%+v",
+			process.starts, invoker.calls, stopper.calls, len(publisher.results), publisher.results)
+	}
 }
 
 func TestAgentCoreWorkloadWorkerFailsUnsupportedSubprocessWithoutInvokingRuntime(t *testing.T) {

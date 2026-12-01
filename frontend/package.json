@@ -1,23 +1,17 @@
 {
   "name": "frontend",
+  "private": true,
+  "type": "module",
   "scripts": {
     "dev": "vite",
     "api:generate": "cd codegen && bun run generate",
     "api:check": "cd codegen && bun run check",
+    "lint": "oxlint src",
+    "fmt": "oxfmt . '!src/api.generated.ts' '!openapi.yaml'",
+    "fmt:check": "oxfmt --check . '!src/api.generated.ts' '!openapi.yaml'",
     "build": "tsc --noEmit && vite build",
     "test": "bun test src",
     "test:e2e": "playwright test"
-  },
-  "type": "module",
-  "private": true,
-  "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/bun": "latest",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
@@ -25,5 +19,18 @@
     "oidc-client-ts": "^3.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "latest",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
   }
 }

@@ -28,6 +28,25 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/membership:
+    get:
+      operationId: getTenantMembership
+      summary: Get the authenticated user's membership in a tenant
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '200':
+          description: Tenant membership and role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantMembership'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /v1/tenants/{tenant_id}/github/installations:
     get:
       operationId: listGitHubInstallations
@@ -210,6 +229,101 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workload-runs/{run_id}/subprocess:
+    get:
+      operationId: getWorkloadSubprocessStatus
+      summary: Read safe progress metadata for a visible Coding Agent Run
+      description: Returns the current attempt-bound snapshot projection without exposing its storage reference. Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Current Subprocess status, or unavailable when no snapshot has been published
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadSubprocessStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: Stored status failed integrity or identity validation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          description: Subprocess snapshot storage is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workload-runs/{run_id}/subprocess/approvals/{approval_id}/decision:
+    post:
+      operationId: decideWorkloadSubprocessApproval
+      summary: Record an authorized Spec Kit approval decision and queue a fresh Runtime attempt
+      description: Requires Tenant Owner/Admin authorization. The decision and resume event are committed atomically; this endpoint does not start a Runtime.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/RunId'
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkloadSubprocessApprovalDecisionRequest'
+      responses:
+        '200':
+          description: Decision accepted or an identical retry acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadSubprocessApprovalDecisionResponse'
+        '400':
+          description: Invalid approval identifier or decision request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Snapshot revision is stale or a conflicting decision already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '502':
+          description: Stored status failed integrity or identity validation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          description: Subprocess snapshot storage is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /v1/tenants/{tenant_id}/workload-runs/{run_id}/artifacts/{artifact_id}/download-ticket:
     post:
       operationId: createWorkloadArtifactDownloadTicket
@@ -339,6 +453,17 @@ components:
     TenantRole:
       type: string
       enum: [owner, admin, member]
+    TenantMembership:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, user_id, role]
+      properties:
+        tenant_id:
+          type: string
+        user_id:
+          type: string
+        role:
+          $ref: '#/components/schemas/TenantRole'
     TenantSummary:
       type: object
       additionalProperties: false
@@ -490,7 +615,7 @@ components:
       enum: [job, agent, preview]
     WorkloadState:
       type: string
-      enum: [pending, queued, provisioning, running, succeeded, failed, cancelled, timed_out]
+      enum: [pending, queued, provisioning, running, waiting_approval, succeeded, failed, cancelled, timed_out]
     WorkloadArtifact:
       type: object
       additionalProperties: false
@@ -636,6 +761,102 @@ components:
           type: integer
         offset:
           type: integer
+    WorkloadSubprocessStatus:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, workload_run_id, available, subprocess, state]
+      properties:
+        tenant_id:
+          type: string
+        workload_run_id:
+          type: string
+        available:
+          type: boolean
+        subprocess:
+          $ref: '#/components/schemas/SubprocessStateSpec'
+        state:
+          type: string
+          enum: [unavailable, running, waiting_approval, completed, failed, cancelled]
+        current_step:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubprocessArtifact'
+        approval:
+          $ref: '#/components/schemas/SubprocessApproval'
+        error_code:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    WorkloadSubprocessApprovalDecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, expected_revision]
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+    WorkloadSubprocessApprovalDecisionResponse:
+      type: object
+      additionalProperties: false
+      required: [state, revision, duplicate]
+      properties:
+        state:
+          $ref: '#/components/schemas/WorkloadState'
+        revision:
+          type: integer
+          format: int64
+        duplicate:
+          type: boolean
+    SubprocessStateSpec:
+      type: object
+      additionalProperties: false
+      required: [type, version]
+      properties:
+        type:
+          type: string
+          enum: [direct, speckit]
+        version:
+          type: string
+    SubprocessArtifact:
+      type: object
+      additionalProperties: false
+      required: [id, name, kind, size_bytes, sha256, redacted]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        redacted:
+          type: boolean
+    SubprocessApproval:
+      type: object
+      additionalProperties: false
+      required: [id, revision, summary]
+      properties:
+        id:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        summary:
+          type: string
     ErrorEnvelope:
       type: object
       additionalProperties: false

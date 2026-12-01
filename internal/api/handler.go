@@ -36,6 +36,7 @@ import (
 	"github.com/mo3789530/hako/internal/store/users"
 	"github.com/mo3789530/hako/internal/store/workloads"
 	"github.com/mo3789530/hako/internal/store/workspaces"
+	"github.com/mo3789530/hako/internal/workloadagentcore"
 	"github.com/mo3789530/hako/internal/workspacesession"
 )
 
@@ -87,6 +88,7 @@ type WorkspaceCreateConfig struct {
 	}
 	GitHubEnvironmentApprovalVerifier GitHubEnvironmentApprovalVerifier
 	AgentProposalPublicationSubmitter AgentProposalPublicationSubmitter
+	SubprocessSnapshots               workloadagentcore.SubprocessSnapshotStore
 }
 
 type workspaceCreateRequest struct {
@@ -391,6 +393,12 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	protected.POST("/v1/tenants/:tenant_id/workload-runs", createWorkloadRun(pool, workspaceConfig),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	protected.GET("/v1/tenants/:tenant_id/workload-runs/:run_id", getWorkloadRun(pool),
+		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
+	protected.GET("/v1/tenants/:tenant_id/workload-runs/:run_id/subprocess",
+		getWorkloadSubprocess(pool, workspaceConfig.SubprocessSnapshots),
+		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
+	protected.POST("/v1/tenants/:tenant_id/workload-runs/:run_id/subprocess/approvals/:approval_id/decision",
+		decideWorkloadSubprocessApproval(pool, workspaceConfig.SubprocessSnapshots),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	protected.GET("/v1/tenants/:tenant_id/workload-runs/:run_id/agent-publication", getWorkloadAgentPublication(pool),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))

@@ -1,19 +1,271 @@
-:root { font-family: system-ui, sans-serif; color: #182331; background: #f4f6f8; }
-* { box-sizing: border-box; }
-body { margin: 0; }
-header { display: flex; gap: 1rem; align-items: center; padding: 1rem 2rem; background: #152332; color: white; }
-header span { color: #bbcad5; font-size: .85rem; }
-main { max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
-section { background: white; padding: 2rem; border: 1px solid #dce3e8; border-radius: .6rem; }
-label { display: block; margin: 1rem 0; font-weight: 600; }
-input, textarea, select { display: block; width: 100%; margin-top: .4rem; padding: .65rem; border: 1px solid #aab8c3; border-radius: .3rem; font: inherit; }
-textarea { min-height: 7rem; resize: vertical; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #eef2f5; padding: 1rem; border-radius: .3rem; }
-button { background: #176c66; color: white; border: 0; border-radius: .3rem; padding: .7rem 1rem; font: inherit; cursor: pointer; }
-a { color: #176c66; }
-.board { display: flex; gap: 1rem; overflow-x: auto; margin: 1rem 0; }
-.board-column { min-width: 12rem; flex: 1; background: #eef2f5; padding: .75rem; border-radius: .3rem; }
-.board-column h3 { margin-top: 0; font-size: .95rem; }
-.board-column article { background: white; padding: .75rem; margin-bottom: .5rem; overflow-wrap: anywhere; border-radius: .3rem; }
-.board-column article p { margin: .4rem 0; }
-.board-column time { font-size: .8rem; color: #526476; }
+@import 'tailwindcss';
+
+:root {
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: #0f172a;
+  background: #f8fafc;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-width: 360px;
+  min-height: 100vh;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 3px solid #a5b4fc;
+  outline-offset: 2px;
+}
+a {
+  color: inherit;
+}
+
+.button {
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold no-underline transition;
+}
+.button:disabled {
+  @apply cursor-not-allowed opacity-50;
+}
+.button-primary {
+  @apply bg-indigo-600 text-white shadow-sm hover:bg-indigo-700;
+}
+.button-secondary {
+  @apply border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50;
+}
+.button-quiet {
+  @apply bg-transparent text-slate-600 hover:bg-slate-100;
+}
+.button-danger {
+  @apply border border-rose-200 bg-white text-rose-700 hover:bg-rose-50;
+}
+
+.page-heading {
+  @apply flex items-center justify-between gap-4;
+}
+.page-heading h1 {
+  @apply mt-1 text-3xl font-bold tracking-tight text-slate-950;
+}
+.page-heading p {
+  @apply mt-2 text-sm text-slate-500;
+}
+.eyebrow {
+  @apply text-[11px] font-bold uppercase tracking-[0.16em] text-indigo-600;
+}
+.heading-icon {
+  @apply grid size-12 shrink-0 place-items-center rounded-2xl bg-indigo-50 text-xl font-semibold text-indigo-600;
+}
+.page-card {
+  @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7;
+}
+.section-heading {
+  @apply flex items-center justify-between gap-4;
+}
+.section-heading h2,
+.section-title {
+  @apply mt-1 text-lg font-bold tracking-tight text-slate-900;
+}
+.back-link {
+  @apply inline-flex items-center gap-2 text-sm font-semibold text-slate-500 no-underline hover:text-indigo-700;
+}
+.muted-copy {
+  @apply mt-5 text-sm text-slate-500;
+}
+.loading-card {
+  @apply rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm;
+}
+.empty-state {
+  @apply rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center;
+}
+.empty-state.compact {
+  @apply border-0 py-16;
+}
+.empty-state h1,
+.empty-state h2 {
+  @apply mt-3 text-lg font-bold text-slate-900;
+}
+.empty-state p {
+  @apply mt-2 text-sm text-slate-500;
+}
+.empty-icon {
+  @apply mx-auto grid size-12 place-items-center rounded-2xl bg-slate-100 text-xl font-semibold text-slate-500;
+}
+.empty-inline {
+  @apply py-8 text-center text-sm text-slate-500;
+}
+.notice {
+  @apply rounded-xl border px-4 py-3 text-sm leading-6;
+}
+.notice-error {
+  @apply border-rose-200 bg-rose-50 text-rose-800;
+}
+.notice-warning {
+  @apply border-amber-200 bg-amber-50 text-amber-900;
+}
+.notice-success {
+  @apply border-emerald-200 bg-emerald-50 text-emerald-800;
+}
+.notice-info {
+  @apply border-slate-200 bg-slate-50 text-slate-600;
+}
+.auth-card {
+  @apply mx-auto mt-12 max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-lg shadow-slate-200/50;
+}
+.auth-card h1 {
+  @apply mt-2 text-2xl font-bold tracking-tight text-slate-950;
+}
+.auth-card > p {
+  @apply mt-3 text-sm leading-6 text-slate-500;
+}
+.tenant-card {
+  @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md;
+}
+.tenant-card h2 {
+  @apply text-base font-bold text-slate-900;
+}
+.tenant-avatar {
+  @apply grid size-11 shrink-0 place-items-center rounded-xl bg-indigo-100 font-bold text-indigo-700;
+}
+.role-pill {
+  @apply rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold capitalize text-slate-600;
+}
+.view-switch {
+  @apply inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1;
+}
+.view-switch button {
+  @apply rounded-md px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-800;
+}
+.view-switch button.active {
+  @apply bg-white text-indigo-700 shadow-sm;
+}
+.run-row {
+  @apply flex items-center gap-3 px-2 py-4 no-underline transition hover:bg-slate-50;
+}
+.run-row strong {
+  @apply text-slate-800;
+}
+.status-dot {
+  @apply size-2.5 shrink-0 rounded-full bg-slate-300;
+}
+.status-dot[data-state='running'],
+.status-dot[data-state='provisioning'] {
+  @apply bg-indigo-500;
+}
+.status-dot[data-state='succeeded'] {
+  @apply bg-emerald-500;
+}
+.status-dot[data-state='failed'],
+.status-dot[data-state='timed_out'] {
+  @apply bg-rose-500;
+}
+.status-dot[data-state='waiting_approval'] {
+  @apply bg-amber-500;
+}
+.status-pill {
+  @apply inline-flex w-fit items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600;
+}
+.status-pill[data-state='running'],
+.status-pill[data-state='provisioning'],
+.status-pill[data-state='queued'],
+.status-pill[data-state='pending'] {
+  @apply bg-indigo-50 text-indigo-700;
+}
+.status-pill[data-state='succeeded'] {
+  @apply bg-emerald-50 text-emerald-700;
+}
+.status-pill[data-state='failed'],
+.status-pill[data-state='timed_out'],
+.status-pill[data-state='cancelled'] {
+  @apply bg-rose-50 text-rose-700;
+}
+.status-pill[data-state='waiting_approval'] {
+  @apply bg-amber-50 text-amber-800;
+}
+.count-pill {
+  @apply inline-flex min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-500;
+}
+.board-grid {
+  @apply mt-5 grid auto-cols-[minmax(250px,1fr)] grid-flow-col gap-4 overflow-x-auto pb-2;
+}
+.board-column {
+  @apply min-h-52 rounded-xl bg-slate-50 p-3;
+}
+.board-column h3 {
+  @apply text-sm font-bold text-slate-700;
+}
+.run-card {
+  @apply rounded-xl border border-slate-200 bg-white p-3 shadow-sm;
+}
+.detail-hero {
+  @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7;
+}
+.approval-panel {
+  @apply flex flex-col gap-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 sm:flex-row sm:items-center sm:justify-between;
+}
+.approval-panel h3 {
+  @apply mt-1 font-bold text-slate-900;
+}
+.approval-panel p {
+  @apply mt-1 text-sm text-slate-700;
+}
+.field-label {
+  @apply block text-sm font-semibold text-slate-700;
+}
+.field-control {
+  @apply mt-2 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50 disabled:text-slate-400;
+}
+.field-hint {
+  @apply mt-3 text-xs text-slate-500;
+}
+.form-section + .form-section {
+  @apply border-t border-slate-100 pt-6;
+}
+.form-section-heading {
+  @apply flex items-start gap-3;
+}
+.form-section-heading h2 {
+  @apply text-base font-bold text-slate-900;
+}
+.form-section-heading p {
+  @apply mt-1 text-xs text-slate-500;
+}
+.step-number {
+  @apply grid size-7 shrink-0 place-items-center rounded-full bg-indigo-50 text-xs font-bold text-indigo-700;
+}
+.preview-card {
+  @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm;
+}
+.preview-card h2 {
+  @apply mt-1 text-lg font-bold text-slate-900;
+}
+.preview-card > p {
+  @apply mt-1 text-xs leading-5 text-slate-500;
+}
+.preview-card pre {
+  @apply my-4 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-4 text-xs leading-5 text-slate-200;
+}
+.workflow-steps {
+  @apply mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-indigo-800;
+}
+.workflow-steps i {
+  @apply h-px w-4 bg-indigo-300;
+}
+
+@media (max-width: 640px) {
+  .board-grid {
+    @apply auto-cols-[minmax(78vw,1fr)];
+  }
+}

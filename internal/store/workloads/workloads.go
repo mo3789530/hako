@@ -38,7 +38,7 @@ var (
 )
 
 const runColumns = `id, tenant_id, kind, COALESCE(requested_by, ''), COALESCE(github_installation_id, 0),
-COALESCE(correlation_id, ''), COALESCE(github_repository_id, 0), COALESCE(github_integration_id, ''), COALESCE(github_config_revision, 0), COALESCE(github_credential_generation, 0), COALESCE(commit_sha, ''), ref, trigger_event, trigger_branch, runtime_class, subprocess_type, subprocess_version, COALESCE(checkpoint_ref, ''), COALESCE(subprocess_state_ref, ''), COALESCE(subprocess_state_revision, 0), COALESCE(subprocess_state_attempt_id, ''), COALESCE(subprocess_state_generation, 0), trust_level,
+COALESCE(correlation_id, ''), COALESCE(github_repository_id, 0), COALESCE(github_integration_id, ''), COALESCE(github_config_revision, 0), COALESCE(github_credential_generation, 0), COALESCE(commit_sha, ''), ref, trigger_event, trigger_branch, runtime_class, subprocess_type, subprocess_version, COALESCE(checkpoint_ref, ''), COALESCE(checkpoint_attempt_id, ''), COALESCE(checkpoint_generation, 0), COALESCE(subprocess_state_ref, ''), COALESCE(subprocess_state_revision, 0), COALESCE(subprocess_state_attempt_id, ''), COALESCE(subprocess_state_generation, 0), trust_level,
 desired_state, state, COALESCE(resource_plane_id, ''), idempotency_key, request_hash, timeout_seconds,
 timeout_at, started_at, completed_at, COALESCE(error_code, ''), revision, created_at, updated_at`
 
@@ -531,6 +531,10 @@ func Transition(ctx context.Context, tx pgx.Tx, input TransitionInput) (domain.W
 	if current.Revision != input.ExpectedRevision || !transitionAllowed(current.State, input.NextState) {
 		return domain.WorkloadRun{}, ErrTransitionConflict
 	}
+	if (input.NextState == domain.WorkloadWaitingApproval || current.State == domain.WorkloadWaitingApproval) &&
+		(current.Kind != domain.WorkloadAgent || current.SubprocessType != "speckit") {
+		return domain.WorkloadRun{}, ErrTransitionConflict
+	}
 	if input.ResourcePlaneID != "" && current.ResourcePlaneID != "" && input.ResourcePlaneID != current.ResourcePlaneID {
 		return domain.WorkloadRun{}, errors.New("Workload Run placement cannot be changed after assignment")
 	}
@@ -693,7 +697,7 @@ func ExpireDue(ctx context.Context, pool ExpirePool, policy transaction.Policy, 
 func validTransition(state domain.WorkloadRunState) bool {
 	switch state {
 	case domain.WorkloadQueued, domain.WorkloadProvisioning, domain.WorkloadRunning,
-		domain.WorkloadSucceeded, domain.WorkloadFailed, domain.WorkloadCancelled, domain.WorkloadTimedOut:
+		domain.WorkloadWaitingApproval, domain.WorkloadSucceeded, domain.WorkloadFailed, domain.WorkloadCancelled, domain.WorkloadTimedOut:
 		return true
 	default:
 		return false
@@ -709,7 +713,9 @@ func transitionAllowed(from, to domain.WorkloadRunState) bool {
 	case domain.WorkloadProvisioning:
 		return to == domain.WorkloadRunning || to == domain.WorkloadFailed || to == domain.WorkloadCancelled || to == domain.WorkloadTimedOut
 	case domain.WorkloadRunning:
-		return to == domain.WorkloadSucceeded || to == domain.WorkloadFailed || to == domain.WorkloadCancelled || to == domain.WorkloadTimedOut
+		return to == domain.WorkloadWaitingApproval || to == domain.WorkloadSucceeded || to == domain.WorkloadFailed || to == domain.WorkloadCancelled || to == domain.WorkloadTimedOut
+	case domain.WorkloadWaitingApproval:
+		return to == domain.WorkloadQueued || to == domain.WorkloadFailed || to == domain.WorkloadCancelled || to == domain.WorkloadTimedOut
 	default:
 		return false
 	}
@@ -737,7 +743,7 @@ func scanRun(row rowScanner) (domain.WorkloadRun, error) {
 	var run domain.WorkloadRun
 	var requestedBy, commitSHA, resourcePlaneID string
 	err := row.Scan(&run.ID, &run.TenantID, &run.Kind, &requestedBy, &run.GitHubInstallation, &run.CorrelationID,
-		&run.GitHubRepository, &run.GitHubIntegrationID, &run.GitHubConfigRevision, &run.GitHubCredentialGeneration, &commitSHA, &run.Ref, &run.TriggerEvent, &run.TriggerBranch, &run.RuntimeClass, &run.SubprocessType, &run.SubprocessVersion, &run.CheckpointRef, &run.SubprocessStateRef, &run.SubprocessStateRevision, &run.SubprocessStateAttemptID, &run.SubprocessStateGeneration, &run.TrustLevel, &run.DesiredState,
+		&run.GitHubRepository, &run.GitHubIntegrationID, &run.GitHubConfigRevision, &run.GitHubCredentialGeneration, &commitSHA, &run.Ref, &run.TriggerEvent, &run.TriggerBranch, &run.RuntimeClass, &run.SubprocessType, &run.SubprocessVersion, &run.CheckpointRef, &run.CheckpointAttemptID, &run.CheckpointGeneration, &run.SubprocessStateRef, &run.SubprocessStateRevision, &run.SubprocessStateAttemptID, &run.SubprocessStateGeneration, &run.TrustLevel, &run.DesiredState,
 		&run.State, &resourcePlaneID, &run.IdempotencyKey, &run.RequestHash, &run.TimeoutSeconds, &run.TimeoutAt, &run.StartedAt,
 		&run.CompletedAt, &run.ErrorCode, &run.Revision, &run.CreatedAt, &run.UpdatedAt)
 	if err != nil {

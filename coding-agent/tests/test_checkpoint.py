@@ -1,98 +1,104 @@
 import hashlib
 import io
-import json
-import sqlite3
 import tarfile
-from contextlib import closing
-from dataclasses import replace
+import tempfile
+import unittest
+from pathlib import Path
 
-import pytest
+import zstandard
 
 from hako_coding_agent.checkpoint import (
-    SQLiteCheckpointStore,
-    checkpoint_digest,
-    encode_workspace,
-    restore_workspace,
+    create_checkpoint_archive,
+    restore_checkpoint_archive,
 )
-from hako_coding_agent.execution import Attempt
-from hako_coding_agent.source import load_source
 
 
-def source_tar():
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w") as archive:
-        for path, content, mode in (("main.py", b"old", 0o644), ("run.sh", b"script", 0o755)):
-            member = tarfile.TarInfo(path)
-            member.size = len(content)
-            member.mode = mode
-            archive.addfile(member, io.BytesIO(content))
-    return buffer.getvalue()
+class CheckpointTests(unittest.TestCase):
+    def test_roundtrip_preserves_specify_state_and_executable_mode(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "source"
+            workspace.mkdir()
+            workflow_state = workspace / ".specify/workflows/runs/run_1/state.json"
+            workflow_state.parent.mkdir(parents=True)
+            workflow_state.write_text('{"status":"paused"}', encoding="utf-8")
+            script = workspace / "scripts/check.sh"
+            script.parent.mkdir()
+            script.write_text("#!/bin/sh\n", encoding="utf-8")
+            script.chmod(0o755)
+            (workspace / ".git").mkdir()
+            (workspace / ".git/config").write_text("private git internals", encoding="utf-8")
+            (workspace / ".tmp").mkdir()
+            (workspace / ".tmp/transient").write_text("discard", encoding="utf-8")
+
+            first = create_checkpoint_archive(workspace)
+            second = create_checkpoint_archive(workspace)
+            self.assertEqual(first, second)
+            self.assertEqual(first.sha256, hashlib.sha256(first.data).hexdigest())
+            self.assertTrue(first.data.startswith(b"(\xb5/\xfd"))
+
+            restored = Path(temp) / "restored"
+            restore_checkpoint_archive(first.data, restored, expected_sha256=first.sha256)
+            self.assertEqual(
+                (restored / ".specify/workflows/runs/run_1/state.json").read_text(),
+                '{"status":"paused"}',
+            )
+            self.assertEqual((restored / "scripts/check.sh").stat().st_mode & 0o777, 0o755)
+            self.assertFalse((restored / ".git").exists())
+            self.assertFalse((restored / ".tmp").exists())
+
+    def test_create_rejects_symlinks_and_size_overflow(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "source"
+            workspace.mkdir()
+            target = workspace / "target.txt"
+            target.write_text("data", encoding="utf-8")
+            (workspace / "link").symlink_to(target)
+            with self.assertRaises(ValueError):
+                create_checkpoint_archive(workspace)
+            (workspace / "link").unlink()
+            with self.assertRaises(ValueError):
+                create_checkpoint_archive(workspace, max_bytes=3)
+
+    def test_restore_rejects_wrong_digest_and_unsafe_tar_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "source"
+            workspace.mkdir()
+            (workspace / "file").write_text("content", encoding="utf-8")
+            archive = create_checkpoint_archive(workspace)
+            with self.assertRaises(ValueError):
+                restore_checkpoint_archive(
+                    archive.data, Path(temp) / "wrong", expected_sha256="0" * 64
+                )
+
+            raw = io.BytesIO()
+            with tarfile.open(fileobj=raw, mode="w") as tar:
+                data = b"escape"
+                entry = tarfile.TarInfo("../outside")
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+            malicious = zstandard.ZstdCompressor().compress(raw.getvalue())
+            with self.assertRaises(ValueError):
+                restore_checkpoint_archive(
+                    malicious,
+                    Path(temp) / "unsafe",
+                    expected_sha256=hashlib.sha256(malicious).hexdigest(),
+                )
+            self.assertFalse((Path(temp) / "outside").exists())
+            self.assertFalse((Path(temp) / "unsafe").exists())
+
+    def test_restore_requires_a_new_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "source"
+            workspace.mkdir()
+            (workspace / "file").write_text("content", encoding="utf-8")
+            archive = create_checkpoint_archive(workspace)
+            destination = Path(temp) / "existing"
+            destination.mkdir()
+            with self.assertRaises(ValueError):
+                restore_checkpoint_archive(
+                    archive.data, destination, expected_sha256=archive.sha256
+                )
 
 
-def inputs():
-    source = source_tar()
-    attempt = Attempt(
-        "tenant", "run", "attempt", "plane", 1, 1, "a" * 40, hashlib.sha256(source).hexdigest()
-    )
-    return attempt, source
-
-
-def test_workspace_checkpoint_round_trip_preserves_base_and_executable_protection():
-    attempt, source = inputs()
-    workspace = load_source(source, attempt.source_sha256)
-    workspace.write_file("main.py", b"new")
-    workspace.write_file("test_main.py", b"test")
-    data = encode_workspace(attempt, workspace)
-    restored = restore_workspace(attempt, source, data)
-    assert checkpoint_digest(data) == hashlib.sha256(data).hexdigest()
-    assert restored.tree_digest() == workspace.tree_digest()
-    assert restored.read_base_file("main.py") == b"old"
-    assert restored.list_changes() == ("main.py", "test_main.py")
-    with pytest.raises(ValueError):
-        restored.write_file("run.sh", b"changed")
-
-
-def test_workspace_checkpoint_rejects_stale_attempt_and_tampering():
-    attempt, source = inputs()
-    workspace = load_source(source, attempt.source_sha256)
-    workspace.write_file("main.py", b"new")
-    data = encode_workspace(attempt, workspace)
-    with pytest.raises(ValueError):
-        restore_workspace(replace(attempt, generation=2), source, data)
-    for changes in ({"main.py": "bm90IG5ldw=="}, {"../unsafe": "eA=="}, {"main.py": "!"}):
-        payload = json.loads(data)
-        payload["changes"] = changes
-        with pytest.raises(ValueError):
-            restore_workspace(attempt, source, json.dumps(payload).encode())
-    with pytest.raises(ValueError):
-        restore_workspace(attempt, b"wrong", data)
-
-
-def test_sqlite_checkpoint_storage_survives_reopen_and_rejects_stale_writes(tmp_path):
-    path = tmp_path / "checkpoints.db"
-    attempt, source = inputs()
-    workspace = load_source(source, attempt.source_sha256)
-    workspace.write_file("main.py", b"changed")
-    data = encode_workspace(attempt, workspace)
-    with closing(sqlite3.connect(path)) as connection:
-        store = SQLiteCheckpointStore(connection)
-        assert store.save(attempt, data, 0) == 1
-        with pytest.raises(ValueError, match="revision conflict"):
-            store.save(attempt, data, 0)
-        for other in (replace(attempt, tenant_id="other"), replace(attempt, repository_id=2)):
-            assert store.load(other) is None
-            with pytest.raises(ValueError, match="identity mismatch"):
-                store.save(other, data, 0)
-            with pytest.raises(ValueError, match="revision conflict"):
-                store.delete(other, 1)
-    with closing(sqlite3.connect(path)) as connection:
-        store = SQLiteCheckpointStore(connection)
-        revision, saved = store.load(attempt)
-        assert restore_workspace(attempt, source, saved).tree_digest() == workspace.tree_digest()
-        assert store.save(attempt, saved, revision) == 2
-        with pytest.raises(ValueError, match="revision conflict"):
-            store.save(attempt, saved, revision)
-        with pytest.raises(ValueError, match="revision conflict"):
-            store.delete(attempt, revision)
-        store.delete(attempt, 2)
-        assert store.load(attempt) is None
+if __name__ == "__main__":
+    unittest.main()

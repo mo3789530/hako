@@ -76,6 +76,63 @@ func TestS3CheckpointStoreAgainstAWSEmulator(t *testing.T) {
 	}
 }
 
+func TestS3SubprocessSnapshotStoreAgainstAWSEmulator(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	config := emulatorConfig(t, ctx)
+	client := s3.NewFromConfig(config, func(options *s3.Options) {
+		options.BaseEndpoint = aws.String(emulatorEndpoint(t))
+	})
+	bucket := uniqueName("hako-subprocess-state-test")
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatalf("create emulator bucket: %v", err)
+	}
+	defer func() {
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+	}()
+
+	store, err := workloadagentcore.NewS3SubprocessSnapshotStore(client, bucket, "emulator-tests", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := workloadagentcore.SubprocessSnapshot{
+		SchemaVersion: 1,
+		TenantID:      "tenant_emulator",
+		RunID:         uniqueName("run"),
+		AttemptID:     "attempt_1",
+		Generation:    1,
+		Revision:      1,
+		Subprocess:    workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"},
+		State:         workloadagentcore.ProcessWaiting,
+		CurrentStep:   "review-spec",
+		Approval:      &workloadagentcore.SubprocessApproval{ID: "approval_1", Revision: 1, Summary: "Review generated specification"},
+		UpdatedAt:     time.Now().UTC(),
+	}
+	ref, err := store.Save(ctx, snapshot)
+	if err != nil {
+		t.Fatalf("save subprocess snapshot through AWS SDK S3 client: %v", err)
+	}
+	if retry, err := store.Save(ctx, snapshot); err != nil || retry != ref {
+		t.Fatalf("idempotent snapshot save = %+v, %v; want %+v", retry, err, ref)
+	}
+	loaded, err := store.Load(ctx, ref)
+	if err != nil || loaded.RunID != snapshot.RunID || loaded.State != workloadagentcore.ProcessWaiting ||
+		loaded.Approval == nil || loaded.Approval.ID != snapshot.Approval.ID || loaded.CurrentStep != snapshot.CurrentStep {
+		t.Fatalf("loaded subprocess snapshot = %+v, %v", loaded, err)
+	}
+	wrongRevision := ref
+	wrongRevision.Revision++
+	if _, err := store.Load(ctx, wrongRevision); err == nil {
+		t.Fatal("loaded snapshot using a mismatched revision reference")
+	}
+	if err := store.Delete(ctx, ref); err != nil {
+		t.Fatalf("delete subprocess snapshot through AWS SDK S3 client: %v", err)
+	}
+	if _, err := store.Load(ctx, ref); err == nil {
+		t.Fatal("loaded deleted subprocess snapshot")
+	}
+}
+
 func TestWorkloadResultPublisherAgainstAWSEmulator(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

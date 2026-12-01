@@ -17,6 +17,7 @@ from hako_coding_agent.http_runtime import (
     parse_invocation,
 )
 from hako_coding_agent.policy import AgentCorePolicy
+from hako_coding_agent.speckit import SpecKitWorkflowAdapter
 
 
 def source_archive():
@@ -26,6 +27,65 @@ def source_archive():
         item.size = 4
         archive.addfile(item, io.BytesIO(b"old\n"))
     return output.getvalue()
+
+
+class SpecKitRuntimeRunner:
+    def __init__(self):
+        self.calls = []
+        self.run_id = "workflow_1"
+
+    def run(self, argv, *, cwd, env, timeout_seconds):
+        self.calls.append((list(argv), cwd, dict(env), timeout_seconds))
+        command = argv[1:]
+        if command[:3] == ["workflow", "run", "speckit"]:
+            state = cwd / ".specify/workflows/runs/workflow_1/state.json"
+            state.parent.mkdir(parents=True)
+            state.write_text('{"persisted":true}', encoding="utf-8")
+            return json.dumps(
+                {
+                    "run_id": self.run_id,
+                    "workflow_id": "speckit",
+                    "status": "paused",
+                    "current_step_id": "review-spec",
+                }
+            ).encode()
+        if command[:2] == ["workflow", "status"]:
+            return json.dumps(
+                {
+                    "run_id": self.run_id,
+                    "status": "paused",
+                    "gate": {"step_id": "review-spec"},
+                }
+            ).encode()
+        if command[:2] == ["workflow", "definition"]:
+            return json.dumps(
+                {
+                    "run_id": self.run_id,
+                    "definition": {
+                        "workflow": {"id": "speckit"},
+                        "steps": [
+                            {
+                                "id": "review-spec",
+                                "type": "gate",
+                                "message": "Review specification",
+                            }
+                        ],
+                    },
+                }
+            ).encode()
+        if command[:2] == ["workflow", "resume"]:
+            state = cwd / ".specify/workflows/runs/workflow_1/state.json"
+            if state.read_text(encoding="utf-8") != '{"persisted":true}':
+                raise AssertionError("Spec Kit workflow state was not restored")
+            return json.dumps(
+                {
+                    "run_id": self.run_id,
+                    "workflow_id": "speckit",
+                    "status": "completed",
+                    "current_step_id": "implement",
+                }
+            ).encode()
+        raise AssertionError(f"unexpected Spec Kit command: {command}")
 
 
 class FakeConverse:
@@ -126,6 +186,98 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(response.get("verified"))
         proposal = base64.b64decode(response["proposal"]["data_base64"], validate=True)
         self.assertEqual(hashlib.sha256(proposal).hexdigest(), response["proposal"]["sha256"])
+
+    def test_speckit_runtime_starts_and_returns_checkpoint_then_restores_and_resumes(self):
+        runner = SpecKitRuntimeRunner()
+        adapter = SpecKitWorkflowAdapter(
+            cli="/usr/local/bin/specify", integration="codex", runner=runner
+        )
+        app = AgentCoreRuntime(self.policy, FakeConverse(), speckit=adapter)
+        request = {
+            "schema_version": 2,
+            "subprocess": {"type": "speckit", "version": "1"},
+            "attempt": self.attempt.__dict__,
+            "mode": "start",
+            "task": "Implement issue #123",
+            "source_sha256": self.attempt.source_sha256,
+            "source_archive_base64": base64.b64encode(self.archive).decode("ascii"),
+        }
+
+        waiting = json.loads(app.invoke(json.dumps(request).encode()))
+        self.assertEqual(waiting["snapshot"]["state"], "waiting_approval")
+        self.assertEqual(waiting["snapshot"]["current_step"], "review-spec")
+        self.assertEqual(waiting["snapshot"]["approval"]["summary"], "Review specification")
+        checkpoint = base64.b64decode(waiting["checkpoint_archive_base64"], validate=True)
+        self.assertEqual(
+            hashlib.sha256(checkpoint).hexdigest(), waiting["checkpoint_sha256"]
+        )
+        self.assertEqual(
+            waiting["checkpoint_manifest"]["archive_sha256"], waiting["checkpoint_sha256"]
+        )
+
+        next_attempt = Attempt(
+            self.attempt.tenant_id,
+            self.attempt.run_id,
+            "attempt_2",
+            self.attempt.resource_plane_id,
+            2,
+            self.attempt.repository_id,
+            self.attempt.commit_sha,
+            self.attempt.source_sha256,
+        )
+        request = {
+            "schema_version": 2,
+            "subprocess": {"type": "speckit", "version": "1"},
+            "attempt": next_attempt.__dict__,
+            "mode": "resume",
+            "task": "Implement issue #123",
+            "source_sha256": next_attempt.source_sha256,
+            "resume": {
+                "workflow_run_id": waiting["workflow_run_id"],
+                "gate_step_id": "review-spec",
+                "approval_id": waiting["snapshot"]["approval"]["id"],
+                "approval_revision": waiting["snapshot"]["approval"]["revision"],
+                "decision": "approve",
+                "manifest": waiting["checkpoint_manifest"],
+                "archive_sha256": waiting["checkpoint_sha256"],
+                "archive_base64": base64.b64encode(checkpoint).decode("ascii"),
+            },
+        }
+        completed = json.loads(app.invoke(json.dumps(request).encode()))
+        self.assertEqual(completed["workflow_run_id"], waiting["workflow_run_id"])
+        self.assertEqual(completed["snapshot"]["state"], "completed")
+        self.assertNotIn("checkpoint_archive_base64", completed)
+        self.assertEqual(
+            [call[0][1:3] for call in runner.calls][-2:],
+            [["workflow", "definition"], ["workflow", "resume"]],
+        )
+
+    def test_speckit_runtime_fails_closed_without_configured_adapter(self):
+        request = {
+            "schema_version": 2,
+            "subprocess": {"type": "speckit", "version": "1"},
+            "attempt": self.attempt.__dict__,
+            "mode": "start",
+            "task": "Implement issue #123",
+            "source_sha256": self.attempt.source_sha256,
+            "source_archive_base64": base64.b64encode(self.archive).decode("ascii"),
+        }
+        with self.assertRaises(InvocationInputError):
+            AgentCoreRuntime(self.policy, FakeConverse()).invoke(json.dumps(request).encode())
+
+    def test_speckit_runtime_configuration_is_opt_in_and_complete(self):
+        from hako_coding_agent.http_runtime import configured_speckit_adapter
+
+        self.assertIsNone(configured_speckit_adapter({}))
+        with self.assertRaises(RuntimeError):
+            configured_speckit_adapter({"HAKO_SPECKIT_CLI": "/usr/local/bin/specify"})
+        adapter = configured_speckit_adapter(
+            {
+                "HAKO_SPECKIT_CLI": "/usr/local/bin/specify",
+                "HAKO_SPECKIT_INTEGRATION": "claude",
+            }
+        )
+        self.assertIsInstance(adapter, SpecKitWorkflowAdapter)
 
     def test_model_calls_stop_when_attempt_deadline_expires(self):
         policy = AgentCorePolicy.from_deployment(

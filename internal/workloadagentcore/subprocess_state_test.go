@@ -1,6 +1,7 @@
 package workloadagentcore
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -21,6 +22,22 @@ func validSubprocessSnapshot() SubprocessSnapshot {
 		Artifacts: []SubprocessArtifact{{ID: "artifact-1", Name: "plan.md", Kind: "other", SizeBytes: 32,
 			SHA256: strings.Repeat("a", 64)}},
 		UpdatedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
+	}
+}
+
+func TestDecodeSubprocessSnapshotRefRejectsDuplicateIdentityFields(t *testing.T) {
+	ref := SubprocessSnapshotRef{TenantID: "tenant-1", RunID: "run-1", AttemptID: "attempt-1", SubprocessType: "speckit",
+		Generation: 1, Revision: 1, SHA256: strings.Repeat("a", 64)}
+	encoded, err := json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeSubprocessSnapshotRef(encoded); err != nil {
+		t.Fatalf("valid snapshot ref rejected: %v", err)
+	}
+	duplicate := strings.Replace(string(encoded), `"tenant_id":"tenant-1"`, `"tenant_id":"tenant-1","tenant_id":"tenant-2"`, 1)
+	if _, err := DecodeSubprocessSnapshotRef([]byte(duplicate)); !errors.Is(err, ErrSubprocessSnapshot) {
+		t.Fatalf("duplicate snapshot ref identity accepted: %v", err)
 	}
 }
 

@@ -432,6 +432,65 @@ func TestWorkloadQuotaReservationsReleaseAcrossTerminalLifecycle(t *testing.T) {
 	if replacementSlots != 1 || replacementArtifacts != 1 {
 		t.Fatalf("replacement Run reservation counts = slots %d/artifacts %d, want 1/1", replacementSlots, replacementArtifacts)
 	}
+
+	// Human approval pauses the compute lifecycle without finishing the Run or
+	// releasing its concurrency/quota reservation. Approval queues a fresh
+	// runtime attempt through the normal provisioning transition.
+	agentRun := domain.WorkloadRun{ID: "run_quota_waiting_approval", TenantID: "tenant_quota_lifecycle", Kind: domain.WorkloadAgent,
+		RuntimeClass: "standard", SubprocessType: "speckit", SubprocessVersion: "1", TrustLevel: domain.WorkloadUntrusted,
+		IdempotencyKey: "run_quota_waiting_approval", TimeoutSeconds: 600, TimeoutAt: now.Add(10 * time.Minute), CreatedAt: now}
+	created, err := transaction.Within(ctx, pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (struct {
+		run     domain.WorkloadRun
+		created bool
+	}, error) {
+		run, created, err := CreateOrGet(ctx, tx, agentRun)
+		return struct {
+			run     domain.WorkloadRun
+			created bool
+		}{run, created}, err
+	})
+	if err != nil || !created.created {
+		t.Fatalf("create approval Run: created=%t err=%v", created.created, err)
+	}
+	approvalRun := created.run
+	approvalRun, err = transition(approvalRun, domain.WorkloadProvisioning, now.Add(6*time.Second))
+	if err != nil {
+		t.Fatalf("start approval Run provisioning: %v", err)
+	}
+	approvalRun, err = transition(approvalRun, domain.WorkloadRunning, now.Add(7*time.Second))
+	if err != nil {
+		t.Fatalf("start approval Run: %v", err)
+	}
+	approvalRun, err = transition(approvalRun, domain.WorkloadWaitingApproval, now.Add(8*time.Second))
+	if err != nil || approvalRun.State != domain.WorkloadWaitingApproval || approvalRun.CompletedAt != nil ||
+		approvalRun.DesiredState != domain.WorkloadDesiredRunning || approvalRun.StartedAt == nil {
+		t.Fatalf("pause Run for approval: run=%+v err=%v", approvalRun, err)
+	}
+	var pausedSlots int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM workload_quota_slots WHERE tenant_id=$1 AND workload_run_id=$2`,
+		approvalRun.TenantID, approvalRun.ID).Scan(&pausedSlots); err != nil || pausedSlots != 1 {
+		t.Fatalf("approval-wait quota slots=%d err=%v, want retained slot", pausedSlots, err)
+	}
+	approvalRun, err = transition(approvalRun, domain.WorkloadQueued, now.Add(9*time.Second))
+	if err != nil || approvalRun.State != domain.WorkloadQueued || approvalRun.CompletedAt != nil {
+		t.Fatalf("queue approved Run for fresh attempt: run=%+v err=%v", approvalRun, err)
+	}
+	approvalRun, err = transition(approvalRun, domain.WorkloadProvisioning, now.Add(10*time.Second))
+	if err != nil || approvalRun.State != domain.WorkloadProvisioning {
+		t.Fatalf("provision resumed Run: run=%+v err=%v", approvalRun, err)
+	}
+	jobRun := createRun("run_quota_non_agent_approval", now.Add(10*time.Minute))
+	jobRun, err = transition(jobRun, domain.WorkloadProvisioning, now.Add(11*time.Second))
+	if err != nil {
+		t.Fatalf("start non-Agent Run provisioning: %v", err)
+	}
+	jobRun, err = transition(jobRun, domain.WorkloadRunning, now.Add(12*time.Second))
+	if err != nil {
+		t.Fatalf("start non-Agent Run: %v", err)
+	}
+	if _, err := transition(jobRun, domain.WorkloadWaitingApproval, now.Add(13*time.Second)); !errors.Is(err, ErrTransitionConflict) {
+		t.Fatalf("non-Spec Kit Run entered approval wait: %v", err)
+	}
 }
 
 func TestTenantPreviewQuotaAdmissionLifetimeAndRelease(t *testing.T) {

@@ -2,6 +2,13 @@
 
 Task 100 の Web UI 実装。初回の対象は Coding Agent の実行一覧・詳細、閲覧用 Kanban、設定プレビュー。
 
+Status: Local implementation complete. FE-01–FE-10 are implemented and locally
+verified. Pages are split by route, Tailwind CSS provides the shared responsive
+UI system, and Oxlint/Oxfmt run in CI. Staging Cognito/API delivery and
+production tenant-isolation acceptance remain external gates. The Spec Kit
+Runtime resume path remains a Task 100 dependency; its capability stays
+disabled until that path is connected.
+
 ## 技術構成
 
 React + TypeScript 7 + Vite の SPA。Bun をパッケージマネージャーと実行環境に使う。TanStack Router でルートと絞り込みの URL を管理し、TanStack Query で API データの取得と更新を管理する。フォームの入力状態は React で始める。
@@ -12,13 +19,14 @@ React + TypeScript 7 + Vite の SPA。Bun をパッケージマネージャー�
 | --- | --- | --- | --- |
 | FE-01 | implemented locally | Cognito access token と scope、同一オリジン API、ローカル Vite proxy、所属テナント一覧 API と画面選択を実装。PostgreSQL 統合テストと mock E2E で確認。実環境の callback、token 更新、logout と配信先の検証は未完了。 | — |
 | FE-02 | complete | Router、QueryClient、型チェック、ビルド、テナント付きルート、404・エラー画面を用意。Bun と TypeScript 7 でビルド成功。 | — |
-| FE-03 | implemented locally | PKCE ログイン、元の画面への復帰、session storage、token 更新、同一オリジン API、401・403 表示、キャッシュ破棄、Cognito logout endpoint への遷移を追加。同時 refresh を共有しログアウト時に完了を待つ。callback の code と state は処理前にアドレスバーから除去。更新中のログアウトと未要求 callback の拒否を含む模擬 OIDC/API の E2E を追加。API 404/409 の安全な表示と再読み込みも確認。2026-11-29 の Playwright 全17件が通過。実 Cognito callback・token 更新・logout、API 配信設定での実動作検証は未完了。 | FE-01, FE-02 |
+| FE-03 | implemented locally | PKCE ログイン、元の画面への復帰、session storage、token 更新、同一オリジン API、401・403 表示、キャッシュ破棄、Cognito logout endpoint への遷移を追加。同時 refresh を共有しログアウト時に完了を待つ。callback の code と state は処理前にアドレスバーから除去。更新中のログアウトと未要求 callback の拒否を含む模擬 OIDC/API の E2E を追加。API 404/409 の安全な表示と再読み込みも確認。2026-11-29 の Playwright 全19件が通過。実 Cognito callback・token 更新・logout、API 配信設定での実動作検証は未完了。 | FE-01, FE-02 |
 | FE-04 | implemented locally | 既存 Run 一覧・詳細・成果物メタデータを接続し、サーバー側 Agent 絞り込みと実行中の定期取得を追加。PostgreSQL/API 統合テストで種別別件数・不正種別・テナント分離を確認し、mock E2E でテナント切替と成果物表示を確認。実 Cognito を含む統合検証は未完了。 | FE-03 |
 | FE-05 | complete | GitHub Installation と Factory 有効 Repository の選択、Task入力、Direct 既定値、Spec Kit 工程と YAML コピーを実装。API は Owner/Admin 権限を維持。Playwright で対象Repositoryの絞り込み・入力・コピー・直接URLを確認。 | FE-02 |
-| FE-06 | implemented locally | Owner/Admin 専用の `GET /coding-agent/capabilities` と `POST /coding-agent/runs` を追加。実行フラグ、Factory/モデル/GitHub Integration の有効性、固定の実行可能組合せをサーバーで検証し、Run・Web task・監査記録・Outbox を同一トランザクションで作成。`Idempotency-Key` の再送と内容衝突を検証。UI はサーバーが有効と返した場合だけ作成し Run 詳細へ遷移。Capabilities・Direct Run作成・IdempotencyのPostgreSQL統合テストを2026-11-29に実行して通過。Playwright E2E 17件、Go全体テスト、型生成、frontend build/unit testも通過。実環境配信は未完了。 | FE-03, FE-05、Task 100 item 10 |
-| FE-07 | blocked | Spec Kit の進捗・成果物・承認 API は未接続。承認対象 revision と成果物を表示し、サーバーが権限・revision を検証する契約が必要。Task 100 items 7–9 の Adapter・Checkpoint 復元契約が未成立。Task 102でSnapshot contract/storeとDSQLのfenced reference adoptionまでは実装済み。Runtime publish/read bridgeとAPIが未成立。 | Task 100 items 7–9、Task 102 |
-| FE-08 | implemented locally | CI に Bun の型チェック・ビルド、単体テスト、Playwright を追加。mock API で Run 閲覧・403/404/409・ローカルログアウト、直リンクと設定コピー、サーバーが許可した構成での Run 作成、artifact downloadとdigest mismatchを検証済み。2026-11-29 に `go test ./...`、API 型生成チェック、frontend build/unit test、Playwright E2E 17件、Capabilities/Web Run作成のPostgreSQL統合テストを通過。ステージング配信と実環境でのテナント分離検証は外部環境がなく未完了。 | FE-03〜06、Task 103 |
+| FE-06 | implemented locally | Owner/Admin 専用の `GET /coding-agent/capabilities` と `POST /coding-agent/runs` を追加。実行フラグ、Factory/モデル/GitHub Integration の有効性、固定の実行可能組合せをサーバーで検証し、Run・Web task・監査記録・Outbox を同一トランザクションで作成。`Idempotency-Key` の再送と内容衝突を検証。UI はサーバーが有効と返した場合だけ作成し Run 詳細へ遷移。Capabilities・Direct Run作成・IdempotencyのPostgreSQL統合テストを2026-11-29に実行して通過。Playwright E2E 19件、Go全体テスト、型生成、frontend build/unit testも通過。実環境配信は未完了。 | FE-03, FE-05、Task 100 item 10 |
+| FE-07 | implemented locally | Task 102 `GET R/subprocess` とOwner/Admin専用承認Decision API/OpenAPI型を実装し、Run可視性・no-store・snapshot digest/fencing・公開参照除外・stale revision・冪等性をPostgreSQL統合テストで確認。Run詳細に工程・状態・承認概要・成果物メタデータとOwner/Admin限定の承認/却下操作を接続し、成功時にRun/Subprocess表示を再取得。Playwrightで承認revision送信とMemberへの操作非表示を確認。Decision APIはDBに承認決定を記録し、標準Scheduler Outboxへ次Attempt作成を通知。Runtimeによる保存済みWorkflow/Checkpointと決定の復元・再開はTask 100 item 8に残るため、Spec Kit実行Capabilityはdefault-off。 | Task 100 items 7–9、Task 102 |
+| FE-08 | implemented locally | CI に Bun の型チェック・ビルド、単体テスト、Playwright を追加。mock API で Run 閲覧・403/404/409・ローカルログアウト、直リンクと設定コピー、サーバーが許可した構成での Run 作成、artifact downloadとdigest mismatch、承認操作のOwner表示・Member非表示を検証。2026-11-29 に `go test ./...`、API 型生成チェック、frontend build/unit test、Playwright E2E 19件、Capabilities/Web Run作成のPostgreSQL統合テストを通過。ステージング配信と実環境でのテナント分離検証は外部環境がなく未完了。 | FE-03〜07、Task 103 |
 | FE-09 | implemented locally | 閲覧用 Kanban と一覧切替、ページ範囲、状態分類、Repository ID と詳細へのリンクを追加。Run 詳細からキャンセルAPIとartifact ticket→Resource Plane Gateway downloadを接続し、サイズ/SHA-256検証後に保存。成功・digest mismatchのPlaywright E2Eを追加。Gateway origin mapは信頼済みTerraform設定が必要でAWS配備は未検証。承認待ちはAPI-07に依存。 | FE-04、API-07、Task 103 |
+| FE-10 | implemented locally | テナント、Run一覧/Kanban、Run詳細、新規Run、認証Callbackをページ単位のファイルに分割。Tailwind CSS 4のresponsive UI基盤と共通コンポーネントクラスを導入し、一覧・詳細・承認待ち・成果物・Run作成フォームを再設計。oxlintをReact/TypeScript correctness lintとして、oxfmtを整形とCI checkとして追加。TypeScript 7 build、OpenAPI生成差分、Bun unit、Playwright 19件、lint/format checkが通過。 | FE-01〜FE-09 |
 
 ## 認証調査メモ
 
@@ -29,7 +37,7 @@ Workspace、Runner、管理設定は別フェーズで要件を整理する。
 ## 残っている実行ゲート
 
 - Cognito 実クライアント callback/token refresh/logout と API same-origin 配信設定は、許可済みステージング環境がないため未検証。CI は mock OIDC/API での回帰確認。
-- Spec Kit 状態・承認 API は未実装。UI は実行可能な Direct Run を作成できるが、Spec Kit の進捗・承認表示には接続していない。
+- Spec Kit状態の読み取り、Owner/Admin限定の承認操作、Decision APIは実装済み。RuntimeのCheckpoint/decision復元は未接続で、Spec Kit capabilityは引き続きdefault-off。
 - Console 利用 API は `frontend/openapi.yaml` を正本にTypeScript型を生成し、CIで生成差分を検査。OpenAPIは全Control Plane routeを網羅していない。
 
 ## API インターフェース
@@ -43,9 +51,9 @@ Workspace、Runner、管理設定は別フェーズで要件を整理する。
 | API-03 | Run 一覧 | `GET T/workload-runs?kind=agent&limit=20&offset=0` → `{items,total,limit,offset}`。種別を絞り込んだ total とページを返す。 | 実装済み。種別未指定の既存動作を維持 |
 | API-04 | Run 詳細 | `GET R` → Workload Run と成果物メタデータ。UI で使用する状態、日時、Subprocess、エラーコードの公開項目と旧データの既定値を確定する。 | 一覧/詳細へ接続済み。公開 DTO を確認 |
 | API-05 | 選択可能な構成を取得 | `GET T/coding-agent/capabilities?installation_id=…&repository_id=…` → 現在実行可能な Runtime・Agent・Subprocess の組み合わせと既定値。 | 実装済み。Owner/Admin認可、Repository Factory opt-in、モデルアクセス・approved credential、Tenant-owned GitHub integration、default-off実行フラグを検証。現在は `agentcore / hako-coding-agent / direct` だけを返し、UIにも実行可否を表示。未対応組合せは返さない。 |
-| API-06 | Coding Agent Run を作成 | `POST T/coding-agent/runs`。本体は installation/repository ID、commit SHA、task、runtime、agent、subprocess。 `Idempotency-Key` を受け、作成した Run ID と状態を返す。コミット形式・権限・組み合わせはサーバーが検証する。 | 実装済み。DirectのWeb起点taskを既存 Workload Run に保存し、task・Run・監査記録・Outboxを同一 transaction で作成。実PostgreSQL統合テストは `HAKO_TEST_DATABASE_URL` 未設定で未実行。 |
-| API-07 | 進捗と承認待ちを取得 | 提案 `GET R/subprocess` → 工程、状態、成果物 ID、承認 ID と revision。保存先の内部参照はサーバー側で解決する。 | **未実装・blocked**。現状のAgentCore RuntimeはDirectのみ実行し、Spec Kit AdapterがないためSubprocess工程状態・承認情報の永続データ源がない。Task 100 item 7〜9でWorkflow/Checkpointの読み書き契約が成立してから実装する。 |
-| API-08 | 承認・却下 | 提案 `POST R/subprocess/approvals/{approval_id}/decision`。decision と expected_revision を送り、更新後の状態を返す。古い revision は 409。承認と再開イベント登録をサーバー側で処理する。 | **未実装・blocked**。対象approval ID/revisionを発行・保存するWorkflow状態と、権限検証後にRunを再開するAdapter/Outbox契約が未成立。Task 100 item 7〜9の後に実装する。 |
+| API-06 | Coding Agent Run を作成 | `POST T/coding-agent/runs`。本体は installation/repository ID、commit SHA、task、runtime、agent、subprocess。 `Idempotency-Key` を受け、作成した Run ID と状態を返す。コミット形式・権限・組み合わせはサーバーが検証する。 | 実装済み。DirectのWeb起点taskを既存 Workload Run に保存し、task・Run・監査記録・Outboxを同一 transaction で作成。Capabilities・Run作成・Idempotency のPostgreSQL統合テストを2026-11-29に実行して通過。 |
+| API-07 | 進捗と承認待ちを取得 | `GET R/subprocess` → 工程、状態、成果物 ID、承認 ID とrevision。内部参照はサーバー側で解決する。 | API・OpenAPI型・認可/redactionのPostgreSQL統合テストを実装。Runtimeがsnapshotを発行するまでは`available:false,state:unavailable`を返す。 |
+| API-08 | 承認・却下 | 提案 `POST R/subprocess/approvals/{approval_id}/decision`。decision と expected_revision を送り、更新後の状態を返す。古い revision は 409。承認と再開イベント登録をサーバー側で処理する。 | Decision API、snapshot revision/fencing検証、冪等な決定記録、Runをqueuedへ戻す処理、標準`workload_run.schedule_requested` Outbox登録を実装しPostgreSQL統合テストで確認。UI操作はFE-07に実装済み。Runtimeが保存済みWorkflow/Checkpointと決定を復元してresumeする部分は未接続。 |
 | API-09 | キャンセル・成果物取得 | `POST R/cancel` と、構成で有効な場合の `POST R/artifacts/{artifact_id}/download-ticket`。 | キャンセルとticket→trusted Gateway URLのdownloadをRun詳細に接続。Task 103参照 |
 
 ### 契約の受け入れ条件

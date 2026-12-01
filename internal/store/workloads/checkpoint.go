@@ -29,11 +29,21 @@ type CheckpointAdoption struct {
 	Now               time.Time
 }
 
+// PausedProcessAdoption atomically adopts both durable Spec Kit state objects
+// and moves the active Agent Run into waiting_approval. The Runtime may be
+// stopped only after this transaction succeeds.
+type PausedProcessAdoption struct {
+	Checkpoint        CheckpointAdoption
+	SnapshotRevision  int64
+	SnapshotReference string
+}
+
 var ErrCheckpointConflict = errors.New("Workload Checkpoint adoption conflicts with current Run")
 
 var (
-	subprocessSnapshotRefID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-	subprocessSnapshotRefDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	subprocessSnapshotRefID       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	subprocessSnapshotRefDigest   = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	checkpointReferenceGeneration = regexp.MustCompile(`^generation-[0-9]{3,}$`)
 )
 
 func ClaimCheckpointLease(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, runID domain.WorkloadRunID,
@@ -114,6 +124,86 @@ func AdoptCheckpoint(ctx context.Context, tx pgx.Tx, input CheckpointAdoption) e
 		return fmt.Errorf("enqueue adopted Workload Checkpoint: %w", err)
 	}
 	return nil
+}
+
+// AdoptPausedProcess is the single DSQL fence for a Spec Kit approval pause.
+// Both immutable objects must already be saved and verified by their stores.
+// The checkpoint and progress snapshot must identify the same active attempt,
+// then the Run transitions to waiting_approval in this transaction.
+func AdoptPausedProcess(ctx context.Context, tx pgx.Tx, input PausedProcessAdoption) error {
+	checkpoint := input.Checkpoint
+	if tx == nil || ctx == nil || checkpoint.TenantID == "" || checkpoint.RunID == "" || checkpoint.Revision < 1 ||
+		checkpoint.AttemptID == "" || checkpoint.Generation < 1 || checkpoint.Reference == "" || checkpoint.LeaseOwner == "" ||
+		checkpoint.Now.IsZero() || checkpoint.SubprocessType != "speckit" || checkpoint.SubprocessVersion != "1" || input.SnapshotRevision < 1 {
+		return ErrCheckpointConflict
+	}
+	checkpointRef, err := decodeCheckpointReference(checkpoint.Reference)
+	if err != nil || checkpointRef.TenantID != string(checkpoint.TenantID) || checkpointRef.RunID != string(checkpoint.RunID) ||
+		checkpointRef.AttemptID != checkpoint.AttemptID || checkpointRef.Generation != fmt.Sprintf("generation-%03d", checkpoint.Generation) {
+		return ErrCheckpointConflict
+	}
+	snapshotRef, err := validateSubprocessSnapshotReference(input.SnapshotReference)
+	if err != nil || snapshotRef.TenantID != string(checkpoint.TenantID) || snapshotRef.RunID != string(checkpoint.RunID) ||
+		snapshotRef.AttemptID != checkpoint.AttemptID || snapshotRef.Generation != checkpoint.Generation || snapshotRef.Revision != input.SnapshotRevision ||
+		snapshotRef.SubprocessType != checkpoint.SubprocessType {
+		return ErrCheckpointConflict
+	}
+	var attemptID string
+	var generation int64
+	var subprocessType string
+	err = tx.QueryRow(ctx, `SELECT a.id,a.generation,r.subprocess_type FROM workload_run_attempts a
+		JOIN workload_runs r ON r.tenant_id=a.tenant_id AND r.id=a.workload_run_id
+		WHERE a.tenant_id=$1 AND a.workload_run_id=$2 AND r.revision=$3 AND r.desired_state='running'
+		AND r.state='running' AND r.kind='agent' AND r.subprocess_type='speckit'
+		AND a.state IN ('accepted','running') AND r.checkpoint_lease_owner=$4 AND r.checkpoint_lease_expires_at>$5
+		AND NOT EXISTS (SELECT 1 FROM workload_run_attempts newer WHERE newer.tenant_id=a.tenant_id
+		AND newer.workload_run_id=a.workload_run_id AND newer.generation>a.generation)`,
+		checkpoint.TenantID, checkpoint.RunID, checkpoint.Revision, checkpoint.LeaseOwner, checkpoint.Now.UTC()).
+		Scan(&attemptID, &generation, &subprocessType)
+	if err != nil || attemptID != checkpoint.AttemptID || generation != checkpoint.Generation || subprocessType != "speckit" {
+		return ErrCheckpointConflict
+	}
+	updated, err := tx.Exec(ctx, `UPDATE workload_runs SET checkpoint_ref=$1,checkpoint_attempt_id=$2,checkpoint_generation=$3,
+		subprocess_state_ref=$4,subprocess_state_revision=$5,subprocess_state_attempt_id=$2,subprocess_state_generation=$3,
+		checkpoint_lease_owner=NULL,checkpoint_lease_expires_at=NULL,revision=revision+1,updated_at=$6
+		WHERE tenant_id=$7 AND id=$8 AND revision=$9 AND desired_state='running' AND state='running'
+		AND kind='agent' AND subprocess_type='speckit' AND checkpoint_lease_owner=$10 AND checkpoint_lease_expires_at>$6
+		AND (subprocess_state_revision IS NULL OR subprocess_state_revision<$5)`,
+		checkpoint.Reference, checkpoint.AttemptID, checkpoint.Generation, input.SnapshotReference, input.SnapshotRevision,
+		checkpoint.Now.UTC(), checkpoint.TenantID, checkpoint.RunID, checkpoint.Revision, checkpoint.LeaseOwner)
+	if err != nil || updated.RowsAffected() != 1 {
+		return ErrCheckpointConflict
+	}
+	_, err = Transition(ctx, tx, TransitionInput{TenantID: checkpoint.TenantID, RunID: checkpoint.RunID,
+		ExpectedRevision: checkpoint.Revision + 1, NextState: domain.WorkloadWaitingApproval, OccurredAt: checkpoint.Now.UTC()})
+	if err != nil {
+		return ErrCheckpointConflict
+	}
+	return nil
+}
+
+type checkpointReference struct {
+	TenantID       string `json:"tenant_id"`
+	RunID          string `json:"run_id"`
+	AttemptID      string `json:"attempt_id"`
+	Generation     string `json:"generation"`
+	ManifestSHA256 string `json:"manifest_sha256"`
+}
+
+func decodeCheckpointReference(encoded string) (checkpointReference, error) {
+	var ref checkpointReference
+	if len(encoded) == 0 || len(encoded) > 4096 {
+		return ref, ErrCheckpointConflict
+	}
+	decoder := json.NewDecoder(bytes.NewBufferString(encoded))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&ref) != nil || decoder.Decode(new(any)) != io.EOF ||
+		!subprocessSnapshotRefID.MatchString(ref.TenantID) || !subprocessSnapshotRefID.MatchString(ref.RunID) ||
+		!subprocessSnapshotRefID.MatchString(ref.AttemptID) || !checkpointReferenceGeneration.MatchString(ref.Generation) ||
+		!subprocessSnapshotRefDigest.MatchString(ref.ManifestSHA256) {
+		return checkpointReference{}, ErrCheckpointConflict
+	}
+	return ref, nil
 }
 
 type SubprocessSnapshotAdoption struct {

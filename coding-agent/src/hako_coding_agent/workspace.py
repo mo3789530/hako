@@ -5,7 +5,9 @@ snapshot. This module deliberately does not read paths from the host filesystem.
 """
 
 import hashlib
+import shutil
 from collections.abc import Mapping
+from pathlib import Path
 
 from .proposal import MAX_FILE_BYTES, MAX_FILES, Proposal, _validate_path, create_proposal
 
@@ -146,6 +148,24 @@ class Workspace:
     def proposal(self) -> Proposal | None:
         changes = self._changes()
         return create_proposal(changes) if changes else None
+
+    def materialize(self, destination: Path) -> Path:
+        """Write this validated snapshot into a new private workspace directory."""
+        if not isinstance(destination, Path) or destination.exists() or destination.is_symlink():
+            raise ValueError("workspace destination must not exist")
+        destination.mkdir(mode=0o700, parents=False)
+        try:
+            for relative, content in self._files.items():
+                validate_source_path(relative)
+                target = destination.joinpath(*relative.split("/"))
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with target.open("xb") as output:
+                    output.write(content)
+                target.chmod(0o755 if relative in self._executable else 0o644)
+        except Exception:
+            shutil.rmtree(destination, ignore_errors=True)
+            raise
+        return destination
 
     def tree_digest(self) -> str:
         """Hash the complete loaded snapshot using a versioned, framed format.

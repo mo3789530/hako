@@ -100,6 +100,23 @@ func (r SubprocessSnapshotRef) Validate() error {
 	return nil
 }
 
+// ValidSubprocessApprovalID validates the opaque approval identifier accepted
+// by Hako's decision endpoint.
+func ValidSubprocessApprovalID(value string) bool { return subprocessStateID.MatchString(value) }
+
+func DecodeSubprocessSnapshotRef(data []byte) (SubprocessSnapshotRef, error) {
+	var ref SubprocessSnapshotRef
+	if len(data) == 0 || len(data) > 4096 || rejectDuplicateJSONFields(data) != nil {
+		return SubprocessSnapshotRef{}, ErrSubprocessSnapshot
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&ref) != nil || decoder.Decode(new(any)) != io.EOF || ref.Validate() != nil {
+		return SubprocessSnapshotRef{}, ErrSubprocessSnapshot
+	}
+	return ref, nil
+}
+
 // Validate checks the complete public-safe snapshot contract before storing,
 // returning, or acting on a workflow state object.
 func (s SubprocessSnapshot) Validate() error {

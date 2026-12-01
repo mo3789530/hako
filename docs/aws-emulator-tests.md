@@ -18,6 +18,8 @@ which the runner converts to the package's version-release filename.
 The tagged tests exercise the production Go adapters for:
 
 - S3 checkpoint save, restore, checksum validation, and deletion;
+- immutable Subprocess snapshot conditional save, identical retry,
+  revision-bound load, and deletion;
 - SQS Workload result publication and receive;
 - Secrets Manager create/read/delete.
 
