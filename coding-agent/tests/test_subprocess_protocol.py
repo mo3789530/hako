@@ -56,13 +56,14 @@ def _manifest(
     attempt: Attempt, archive: bytes, *, generation: int, attempt_id: str
 ) -> dict[str, object]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "tenant_id": attempt.tenant_id,
         "run_id": attempt.run_id,
         "attempt_id": attempt_id,
         "generation": f"generation-{generation:03d}",
         "subprocess": {"type": "speckit", "version": "1"},
         "commit_sha": attempt.commit_sha,
+        "source_sha256": attempt.source_sha256,
         "archive_sha256": _digest(archive),
         "archive_bytes": len(archive),
     }

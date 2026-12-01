@@ -43,6 +43,7 @@ type SubprocessSnapshot struct {
 	Generation    int64                `json:"generation"`
 	Revision      int64                `json:"revision"`
 	Subprocess    SubprocessStateSpec  `json:"subprocess"`
+	WorkflowRunID string               `json:"workflow_run_id,omitempty"`
 	State         ProcessState         `json:"state"`
 	CurrentStep   string               `json:"current_step,omitempty"`
 	Artifacts     []SubprocessArtifact `json:"artifacts,omitempty"`
@@ -128,6 +129,10 @@ func (s SubprocessSnapshot) Validate() error {
 		return ErrSubprocessSnapshot
 	}
 	if s.CurrentStep != "" && !subprocessStateStep.MatchString(s.CurrentStep) {
+		return ErrSubprocessSnapshot
+	}
+	if (s.Subprocess.Type == "speckit" && !workflowRunIDPattern.MatchString(s.WorkflowRunID)) ||
+		(s.Subprocess.Type != "speckit" && s.WorkflowRunID != "") {
 		return ErrSubprocessSnapshot
 	}
 	if (s.State == ProcessWaiting) != (s.Approval != nil) || (s.Approval != nil && s.Subprocess.Type != "speckit") {

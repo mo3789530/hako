@@ -218,6 +218,7 @@ def _validate_manifest(
         "generation",
         "subprocess",
         "commit_sha",
+        "source_sha256",
         "archive_sha256",
         "archive_bytes",
     }
@@ -236,7 +237,7 @@ def _validate_manifest(
     )
     if (
         type(manifest["schema_version"]) is not int
-        or manifest["schema_version"] != 1
+        or manifest["schema_version"] != 2
         or manifest["tenant_id"] != attempt.tenant_id
         or manifest["run_id"] != attempt.run_id
         or not isinstance(manifest["attempt_id"], str)
@@ -250,6 +251,7 @@ def _validate_manifest(
         )
         or manifest["subprocess"] != {"type": "speckit", "version": "1"}
         or manifest["commit_sha"] != attempt.commit_sha
+        or manifest["source_sha256"] != attempt.source_sha256
         or manifest["archive_sha256"] != hashlib.sha256(archive).hexdigest()
         or type(manifest["archive_bytes"]) is not int
         or manifest["archive_bytes"] != len(archive)

@@ -3,6 +3,7 @@ package workloadcontroller
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -138,6 +139,30 @@ type agentCoreWorkerPublisher struct {
 	err     error
 }
 
+type agentCoreSubprocessHandoffPublisher struct {
+	store    *journalDB
+	command  workloadjournal.Command
+	calls    int
+	failFor  int
+	handoffs []SubprocessHandoff
+}
+
+func (p *agentCoreSubprocessHandoffPublisher) Publish(_ context.Context, command workloadjournal.Command, handoff SubprocessHandoff) error {
+	p.calls++
+	if command != p.command || handoff.Attempt.AttemptID != command.AttemptID || handoff.Snapshot.State != workloadagentcore.ProcessWaiting {
+		return errors.New("handoff did not match command")
+	}
+	journal, err := p.store.Get(context.Background(), command.TenantID, command.WorkloadRunID, command.AttemptID)
+	if err != nil || journal.Journal.ExecutionState != workloadjournal.HandoffPending || len(journal.Journal.SubprocessHandoffRef) == 0 {
+		return errors.New("handoff was published before its journal reference")
+	}
+	p.handoffs = append(p.handoffs, handoff)
+	if p.calls <= p.failFor {
+		return errors.New("simulated lost handoff response")
+	}
+	return nil
+}
+
 func (p *agentCoreWorkerPublisher) Publish(_ context.Context, result workloadjobs.WorkloadResult) error {
 	snapshot, err := p.store.Get(context.Background(), p.command.TenantID, p.command.WorkloadRunID, p.command.AttemptID)
 	if err != nil || snapshot.Journal.CleanupState != workloadjournal.CleanupConfirmed || snapshot.Journal.ResultPublished {
@@ -227,6 +252,64 @@ func TestAgentCoreWorkloadWorkerPreflightsRuntimeContractBeforeStartingSubproces
 	if process.starts != 0 || invoker.calls != 0 || stopper.calls != 1 || len(publisher.results) != 1 || publisher.results[0].ErrorCode != "subprocess_unsupported" {
 		t.Fatalf("unsupported Runtime contract reached side effects: start=%d invoke=%d stop=%d publish=%d result=%+v",
 			process.starts, invoker.calls, stopper.calls, len(publisher.results), publisher.results)
+	}
+}
+
+func TestAgentCoreWorkloadWorkerPersistsAndRetriesPausedSubprocessHandoff(t *testing.T) {
+	worker, journal, command, invoker, stopper, resultPublisher, _ := newAgentCoreWorkerFixture(t, nil,
+		workloadagentcore.SubprocessSpec{Type: "speckit", Version: "1"})
+	resolved := worker.config.Inputs.(*agentCoreWorkerInputResolver).input.Request
+	archive := []byte("saved Spec Kit workflow state")
+	archiveDigest := sha256.Sum256(archive)
+	manifest := workloadagentcore.CheckpointManifest{SchemaVersion: 2, TenantID: command.TenantID, RunID: command.WorkloadRunID,
+		AttemptID: command.AttemptID, Generation: "generation-001", Subprocess: workloadagentcore.SubprocessSpec{Type: "speckit", Version: "1"},
+		CommitSHA: resolved.CommitSHA, SourceSHA256: resolved.SourceSHA256, ArchiveSHA256: hex.EncodeToString(archiveDigest[:]),
+		ArchiveBytes: int64(len(archive))}
+	snapshot := workloadagentcore.SubprocessSnapshot{SchemaVersion: 1, TenantID: command.TenantID, RunID: command.WorkloadRunID,
+		AttemptID: command.AttemptID, Generation: command.Generation, Revision: 2,
+		Subprocess: workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"}, WorkflowRunID: "workflow_worker",
+		State: workloadagentcore.ProcessWaiting, CurrentStep: "review-spec",
+		Approval: &workloadagentcore.SubprocessApproval{ID: "approval_worker", Revision: 2, Summary: "Review generated work"}, UpdatedAt: time.Now().UTC()}
+	response, err := json.Marshal(map[string]any{"schema_version": workloadagentcore.SubprocessProtocolVersion,
+		"attempt": map[string]any{"tenant_id": command.TenantID, "run_id": command.WorkloadRunID, "attempt_id": command.AttemptID,
+			"resource_plane_id": command.ResourcePlaneID, "generation": command.Generation, "repository_id": resolved.RepositoryID,
+			"commit_sha": resolved.CommitSHA, "source_sha256": resolved.SourceSHA256},
+		"workflow_run_id": "workflow_worker", "snapshot": snapshot, "checkpoint_manifest": manifest,
+		"checkpoint_sha256": manifest.ArchiveSHA256, "checkpoint_archive_base64": base64.StdEncoding.EncodeToString(archive)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocolRequest := workloadagentcore.SubprocessInvocationRequest{Mode: workloadagentcore.SubprocessInvocationStart,
+		Command: command, Subprocess: workloadagentcore.SubprocessSpec{Type: "speckit", Version: "1"}, RepositoryID: resolved.RepositoryID,
+		CommitSHA: resolved.CommitSHA, SourceSHA256: resolved.SourceSHA256, Task: resolved.Task, SourceArchive: resolved.SourceArchive}
+	if _, err := workloadagentcore.DecodeSubprocessInvocationResponse(response, protocolRequest); err != nil {
+		_, manifestErr := manifest.JSON()
+		_, requestErr := workloadagentcore.EncodeSubprocessInvocationRequest(protocolRequest)
+		t.Fatalf("test Runtime response is invalid: %v (snapshot=%v manifest=%v request=%v)", err, snapshot.Validate(), manifestErr, requestErr)
+	}
+	invoker.response = response
+	checkpoints := workloadagentcore.FilesystemCheckpointStore{Root: t.TempDir()}
+	snapshots := workloadagentcore.NewMemorySubprocessSnapshotStore()
+	handoffs := &agentCoreSubprocessHandoffPublisher{store: journal, command: command, failFor: 1}
+	worker.config.SubprocessCheckpoints = checkpoints
+	worker.config.SubprocessSnapshots = snapshots
+	worker.config.SubprocessHandoffs = handoffs
+
+	first, firstErr := worker.Run(context.Background(), command)
+	if firstErr == nil || first.Journal.ExecutionState != workloadjournal.HandoffPending || invoker.calls != 1 ||
+		stopper.calls != 0 || len(resultPublisher.results) != 0 || handoffs.calls != 1 {
+		t.Fatalf("first handoff attempt = %+v, err=%v invoke=%d stop=%d result-publish=%d handoff-publish=%d",
+			first.Journal, firstErr, invoker.calls, stopper.calls, len(resultPublisher.results), handoffs.calls)
+	}
+	second, secondErr := worker.Run(context.Background(), command)
+	if secondErr != nil || second.Journal.ExecutionState != workloadjournal.WaitingApproval || !second.Journal.HandoffPublished ||
+		second.Journal.CleanupState != workloadjournal.CleanupConfirmed || invoker.calls != 1 || stopper.calls != 1 ||
+		len(resultPublisher.results) != 0 || handoffs.calls != 2 || len(handoffs.handoffs) != 2 {
+		t.Fatalf("handoff retry = %+v, err=%v invoke=%d stop=%d result-publish=%d handoff-publish=%d",
+			second.Journal, secondErr, invoker.calls, stopper.calls, len(resultPublisher.results), handoffs.calls)
+	}
+	if second.Journal.ResultPublished {
+		t.Fatal("paused attempt published a terminal Workload result in addition to its approval handoff")
 	}
 }
 

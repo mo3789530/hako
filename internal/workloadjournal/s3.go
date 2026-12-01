@@ -196,7 +196,7 @@ func recoverable(j Journal) bool {
 	if !terminal(j.ExecutionState) {
 		return true
 	}
-	return !j.ResultPublished || j.CleanupState != CleanupConfirmed
+	return (!j.ResultPublished && !j.HandoffPublished) || j.CleanupState != CleanupConfirmed
 }
 
 func (s *S3Store) key(tenantID, runID, attemptID string) (string, error) {

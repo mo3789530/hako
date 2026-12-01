@@ -62,11 +62,23 @@ type SubprocessResumeInput struct {
 }
 
 type SubprocessInvocationResult struct {
-	Attempt       runtimeAttemptPins
+	Attempt       SubprocessInvocationPins
 	WorkflowRunID string
 	Snapshot      SubprocessSnapshot
 	Manifest      *CheckpointManifest
 	Archive       []byte
+}
+
+// SubprocessInvocationPins binds a Runtime result to one immutable attempt.
+type SubprocessInvocationPins struct {
+	TenantID        string `json:"tenant_id"`
+	RunID           string `json:"run_id"`
+	AttemptID       string `json:"attempt_id"`
+	ResourcePlaneID string `json:"resource_plane_id"`
+	Generation      int64  `json:"generation"`
+	RepositoryID    int64  `json:"repository_id"`
+	CommitSHA       string `json:"commit_sha"`
+	SourceSHA256    string `json:"source_sha256"`
 }
 
 type subprocessRequestEnvelope struct {
@@ -161,7 +173,13 @@ func DecodeSubprocessInvocationResponse(data []byte, expected SubprocessInvocati
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var response subprocessResponseEnvelope
-	if decoder.Decode(&response) != nil || decoder.Decode(new(any)) != io.EOF || response.SchemaVersion != SubprocessProtocolVersion ||
+	if decoder.Decode(&response) != nil || decoder.Decode(new(any)) != io.EOF {
+		return SubprocessInvocationResult{}, ErrSubprocessProtocol
+	}
+	// Keep the Spec Kit workflow identifier in the durable snapshot even though
+	// protocol v2 carries it as a top-level result field.
+	response.Snapshot.WorkflowRunID = response.WorkflowRunID
+	if response.SchemaVersion != SubprocessProtocolVersion ||
 		response.Attempt != subprocessAttemptPins(expected) || !workflowRunIDPattern.MatchString(response.WorkflowRunID) ||
 		response.Snapshot.Validate() != nil || snapshotWithinProtocolLimit(response.Snapshot) != nil ||
 		response.Snapshot.TenantID != expected.Command.TenantID ||
@@ -173,7 +191,7 @@ func DecodeSubprocessInvocationResponse(data []byte, expected SubprocessInvocati
 	if expected.Mode == SubprocessInvocationResume && response.WorkflowRunID != expected.Resume.WorkflowRunID {
 		return SubprocessInvocationResult{}, ErrSubprocessProtocol
 	}
-	result := SubprocessInvocationResult{Attempt: response.Attempt, WorkflowRunID: response.WorkflowRunID, Snapshot: response.Snapshot}
+	result := SubprocessInvocationResult{Attempt: SubprocessInvocationPinsFromRequest(expected), WorkflowRunID: response.WorkflowRunID, Snapshot: response.Snapshot}
 	if response.Snapshot.State == ProcessWaiting {
 		if response.Manifest == nil || response.Archive == "" || !sourceDigestPattern.MatchString(response.ArchiveSHA256) {
 			return SubprocessInvocationResult{}, ErrSubprocessProtocol
@@ -211,9 +229,9 @@ func validateSubprocessResumeInput(expected SubprocessInvocationRequest, resume 
 }
 
 func validSubprocessCheckpointManifest(manifest CheckpointManifest, expected SubprocessInvocationRequest, archive []byte, digest string) bool {
-	if _, err := manifest.JSON(); err != nil || manifest.TenantID != expected.Command.TenantID ||
+	if _, err := manifest.JSON(); err != nil || manifest.SchemaVersion != 2 || manifest.TenantID != expected.Command.TenantID ||
 		manifest.RunID != expected.Command.WorkloadRunID || manifest.Subprocess.Type != "speckit" ||
-		manifest.Subprocess.Version != "1" || manifest.CommitSHA != expected.CommitSHA ||
+		manifest.Subprocess.Version != "1" || manifest.CommitSHA != expected.CommitSHA || manifest.SourceSHA256 != expected.SourceSHA256 ||
 		manifest.ArchiveBytes != int64(len(archive)) || len(archive) > maxSubprocessCheckpointBytes || len(manifest.Artifacts) != 0 {
 		return false
 	}
@@ -226,6 +244,13 @@ func subprocessAttemptPins(input SubprocessInvocationRequest) runtimeAttemptPins
 		AttemptID: input.Command.AttemptID, ResourcePlaneID: input.Command.ResourcePlaneID,
 		Generation: input.Command.Generation, RepositoryID: input.RepositoryID,
 		CommitSHA: input.CommitSHA, SourceSHA256: input.SourceSHA256}
+}
+
+func SubprocessInvocationPinsFromRequest(input SubprocessInvocationRequest) SubprocessInvocationPins {
+	pins := subprocessAttemptPins(input)
+	return SubprocessInvocationPins{TenantID: pins.TenantID, RunID: pins.RunID, AttemptID: pins.AttemptID,
+		ResourcePlaneID: pins.ResourcePlaneID, Generation: pins.Generation, RepositoryID: pins.RepositoryID,
+		CommitSHA: pins.CommitSHA, SourceSHA256: pins.SourceSHA256}
 }
 
 func validInvocationSource(archive []byte, expected string) bool {

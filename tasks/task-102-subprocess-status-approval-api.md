@@ -51,9 +51,19 @@ publishes a supported state snapshot.
    references and transitions the Run to `waiting_approval` under one DSQL
    revision/attempt/lease fence. Its unit tests and
    `TestPausedProcessCheckpointAdoptionIsAtomic` pass against local PostgreSQL.
-   The authenticated Resource Plane publisher
-   bridge remains pending on the local Runtime/Worker protocol work in Task 100
-   item 8; AWS is needed only for managed-runtime acceptance.
+   The Resource Plane Worker now invokes protocol v2, saves paused Checkpoint
+   and Snapshot objects, journals a bounded immutable ref, and retries handoff
+   publication before stopping the Runtime. An HMAC-authenticated Control Plane
+   route/client pair reloads and verifies both objects before the same DSQL
+   fence; exact replay after an adopted response loss is idempotent. The
+   endpoint is default-off unless its dedicated key and checkpoint/snapshot
+   stores are supplied. A resume broker verifies the persisted DSQL decision
+   and adopted refs before loading immutable material, and the Worker accepts
+   that broker contract for a new attempt. The HMAC-authenticated HTTPS resume
+   lookup endpoint and client are implemented and covered by local tests. The
+   AgentCore Lambda/IaC and Control Plane deployment still lack the S3,
+   Secret, URL, and IAM wiring, so production remains default-off. AWS is needed
+   for managed-runtime acceptance.
 4. [x] Implement `GET R/subprocess` with existing Run visibility, safe
    projection, `no-store`, and explicit unavailable behavior when no snapshot
    exists. Verify the DSQL reference against snapshot storage and current Run

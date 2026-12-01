@@ -53,8 +53,8 @@ func TestSubprocessSnapshotAdopterPersistsThenFencedAdopts(t *testing.T) {
 	adopter := &SubprocessSnapshotAdopter{Pool: pool, Policy: transaction.DefaultPolicy(), Store: store}
 	snapshot := workloadagentcore.SubprocessSnapshot{SchemaVersion: 1, TenantID: "tenant_snap_adopt", RunID: "run_snap_adopt",
 		AttemptID: "attempt_snap_adopt", Generation: 1, Revision: 1,
-		Subprocess: workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"},
-		State:      workloadagentcore.ProcessRunning, CurrentStep: "specify", UpdatedAt: now.Add(time.Second)}
+		Subprocess: workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"}, WorkflowRunID: "workflow_1",
+		State: workloadagentcore.ProcessRunning, CurrentStep: "specify", UpdatedAt: now.Add(time.Second)}
 	ref, err := adopter.SaveAndAdopt(ctx, snapshot, workloads.SubprocessSnapshotAdoption{TenantID: "tenant_snap_adopt", RunID: "run_snap_adopt",
 		RunRevision: runRevision, SnapshotRevision: 1, AttemptID: "attempt_snap_adopt", Generation: 1, LeaseOwner: "owner_snap_adopt", Now: now.Add(2 * time.Second)})
 	if err != nil {

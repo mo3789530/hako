@@ -49,19 +49,24 @@ func TestS3CheckpointStoreAgainstAWSEmulator(t *testing.T) {
 	archive := []byte("checkpoint bytes from AWS Emulator integration test")
 	archiveDigest := sha256.Sum256(archive)
 	manifest := workloadagentcore.CheckpointManifest{
-		SchemaVersion: 1,
+		SchemaVersion: 2,
 		TenantID:      "tenant_emulator",
 		RunID:         uniqueName("run"),
 		AttemptID:     "attempt_1",
 		Generation:    "generation_1",
 		Subprocess:    workloadagentcore.SubprocessSpec{Type: "direct", Version: "1"},
 		CommitSHA:     strings.Repeat("a", 40),
+		SourceSHA256:  strings.Repeat("b", 64),
 		ArchiveSHA256: hex.EncodeToString(archiveDigest[:]),
 		ArchiveBytes:  int64(len(archive)),
 	}
 	ref, err := store.Save(ctx, workloadagentcore.SaveCheckpointRequest{Manifest: manifest, Archive: archive})
 	if err != nil {
 		t.Fatalf("save checkpoint through AWS SDK S3 client: %v", err)
+	}
+	loadedManifest, err := store.ReadManifest(ctx, ref)
+	if err != nil || loadedManifest.ArchiveSHA256 != manifest.ArchiveSHA256 || loadedManifest.SourceSHA256 != manifest.SourceSHA256 {
+		t.Fatalf("read checkpoint manifest through AWS SDK S3 client: %+v, %v", loadedManifest, err)
 	}
 	destination := filepath.Join(t.TempDir(), "checkpoint.tar.zst")
 	if err := store.Restore(ctx, ref, destination); err != nil {
@@ -103,6 +108,7 @@ func TestS3SubprocessSnapshotStoreAgainstAWSEmulator(t *testing.T) {
 		Generation:    1,
 		Revision:      1,
 		Subprocess:    workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"},
+		WorkflowRunID: "workflow_1",
 		State:         workloadagentcore.ProcessWaiting,
 		CurrentStep:   "review-spec",
 		Approval:      &workloadagentcore.SubprocessApproval{ID: "approval_1", Revision: 1, Summary: "Review generated specification"},

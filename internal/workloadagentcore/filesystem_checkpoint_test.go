@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -27,13 +28,19 @@ func TestFilesystemCheckpointStoreSavesRestoresAndRejectsTampering(t *testing.T)
 	}
 	archive := archiveBuffer.Bytes()
 	digest := sha256.Sum256(archive)
-	manifest := CheckpointManifest{SchemaVersion: 1, TenantID: "tenant_1", RunID: "run_1", AttemptID: "attempt_1",
+	manifest := CheckpointManifest{SchemaVersion: 2, TenantID: "tenant_1", RunID: "run_1", AttemptID: "attempt_1",
 		Generation: "generation_1", Subprocess: SubprocessSpec{Type: "speckit", Version: "1"},
-		CommitSHA: "0123456789abcdef0123456789abcdef01234567", ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
+		CommitSHA: "0123456789abcdef0123456789abcdef01234567", SourceSHA256: strings.Repeat("a", 64), ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
 	store := FilesystemCheckpointStore{Root: t.TempDir()}
 	ref, err := store.Save(context.Background(), SaveCheckpointRequest{Manifest: manifest, Archive: archive})
 	if err != nil {
 		t.Fatal(err)
+	}
+	loadedManifest, err := store.ReadManifest(context.Background(), ref)
+	loadedManifestDigest, loadedManifestErr := loadedManifest.SHA256()
+	wantManifestDigest, wantManifestErr := manifest.SHA256()
+	if err != nil || loadedManifestErr != nil || wantManifestErr != nil || loadedManifestDigest != wantManifestDigest {
+		t.Fatalf("read checkpoint manifest = %+v, %v", loadedManifest, err)
 	}
 	destination := filepath.Join(t.TempDir(), "restored.tar.zst")
 	if err := store.Restore(context.Background(), ref, destination); err != nil {

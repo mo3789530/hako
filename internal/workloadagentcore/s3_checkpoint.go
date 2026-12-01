@@ -110,6 +110,30 @@ func (s *S3CheckpointStore) Restore(ctx context.Context, ref CheckpointRef, dest
 	return writeExclusive(destination, archive)
 }
 
+func (s *S3CheckpointStore) ReadManifest(ctx context.Context, ref CheckpointRef) (CheckpointManifest, error) {
+	if s == nil || ctx == nil || ctx.Err() != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	manifestKey, _, err := s.keys(ref)
+	if err != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	content, err := s.get(ctx, manifestKey)
+	if err != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	var manifest CheckpointManifest
+	if json.Unmarshal(content, &manifest) != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	digest, err := manifest.SHA256()
+	if err != nil || digest != ref.ManifestSHA256 || manifest.TenantID != ref.TenantID || manifest.RunID != ref.RunID ||
+		manifest.AttemptID != ref.AttemptID || manifest.Generation != ref.Generation {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	return manifest, nil
+}
+
 func (s *S3CheckpointStore) Delete(ctx context.Context, ref CheckpointRef) error {
 	if s == nil || ctx == nil || ctx.Err() != nil {
 		return ErrSubprocessUnavailable

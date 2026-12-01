@@ -97,6 +97,34 @@ func (s FilesystemCheckpointStore) Restore(ctx context.Context, ref CheckpointRe
 	return writeExclusive(destination, archive)
 }
 
+func (s FilesystemCheckpointStore) ReadManifest(ctx context.Context, ref CheckpointRef) (CheckpointManifest, error) {
+	if ctx == nil || ctx.Err() != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	directory, err := s.directory(ref)
+	if err != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	info, err := os.Stat(filepath.Join(directory, "manifest.json"))
+	if err != nil || info.Size() <= 0 || info.Size() > maxCheckpointManifestBytes {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	content, err := os.ReadFile(filepath.Join(directory, "manifest.json"))
+	if err != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	var manifest CheckpointManifest
+	if json.Unmarshal(content, &manifest) != nil {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	digest, err := manifest.SHA256()
+	if err != nil || digest != ref.ManifestSHA256 || manifest.TenantID != ref.TenantID || manifest.RunID != ref.RunID ||
+		manifest.AttemptID != ref.AttemptID || manifest.Generation != ref.Generation {
+		return CheckpointManifest{}, ErrSubprocessUnavailable
+	}
+	return manifest, nil
+}
+
 func (s FilesystemCheckpointStore) Delete(ctx context.Context, ref CheckpointRef) error {
 	if ctx == nil || ctx.Err() != nil {
 		return ErrSubprocessUnavailable

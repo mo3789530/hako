@@ -64,7 +64,7 @@ func TestGetWorkloadSubprocessEnforcesVisibilityAndHidesSnapshotReference(t *tes
 	snapshots := workloadagentcore.NewMemorySubprocessSnapshotStore()
 	snapshot := workloadagentcore.SubprocessSnapshot{SchemaVersion: 1, TenantID: string(run.TenantID), RunID: string(run.ID),
 		AttemptID: "attempt_subprocess_api", Generation: 1, Revision: 2,
-		Subprocess: workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"}, State: workloadagentcore.ProcessWaiting,
+		Subprocess: workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"}, WorkflowRunID: "workflow_1", State: workloadagentcore.ProcessWaiting,
 		CurrentStep: "review_spec", Approval: &workloadagentcore.SubprocessApproval{ID: "approval_subprocess_api", Revision: 2, Summary: "Review the specification"},
 		UpdatedAt: now}
 	ref, err := snapshots.Save(ctx, snapshot)

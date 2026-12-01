@@ -9,6 +9,12 @@ production tenant-isolation acceptance remain external gates. The Spec Kit
 Runtime resume path remains a Task 100 dependency; its capability stays
 disabled until that path is connected.
 
+Final local verification on 2026-12-01 passed: OpenAPI type-generation check,
+Oxlint, Oxfmt check, TypeScript 7/Vite production build, Bun unit tests, and all
+19 Playwright E2E tests. No locally runnable FE-01–FE-10 item remains. Closing
+the external gates requires an approved staging Cognito/API deployment and a
+production-like tenant-isolation run; neither is present in this workspace.
+
 ## 技術構成
 
 React + TypeScript 7 + Vite の SPA。Bun をパッケージマネージャーと実行環境に使う。TanStack Router でルートと絞り込みの URL を管理し、TanStack Query で API データの取得と更新を管理する。フォームの入力状態は React で始める。

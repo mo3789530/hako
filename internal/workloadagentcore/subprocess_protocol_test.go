@@ -128,7 +128,7 @@ func TestDecodeSubprocessInvocationWaitingResponseVerifiesCheckpointAndSnapshotP
 	manifest := checkpointManifestFor(expected, expected.Command.AttemptID, expected.Command.Generation, archive)
 	snapshot := SubprocessSnapshot{SchemaVersion: 1, TenantID: expected.Command.TenantID, RunID: expected.Command.WorkloadRunID,
 		AttemptID: expected.Command.AttemptID, Generation: expected.Command.Generation, Revision: 4,
-		Subprocess: SubprocessStateSpec{Type: "speckit", Version: "1"}, State: ProcessWaiting, CurrentStep: "review-spec",
+		Subprocess: SubprocessStateSpec{Type: "speckit", Version: "1"}, WorkflowRunID: "workflow_1", State: ProcessWaiting, CurrentStep: "review-spec",
 		Approval:  &SubprocessApproval{ID: "approval_1", Revision: 4, Summary: "Review the generated specification"},
 		UpdatedAt: time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)}
 	response := subprocessResponseEnvelope{SchemaVersion: SubprocessProtocolVersion, Attempt: subprocessAttemptPins(expected),
@@ -139,7 +139,7 @@ func TestDecodeSubprocessInvocationWaitingResponseVerifiesCheckpointAndSnapshotP
 		t.Fatal(err)
 	}
 	got, err := DecodeSubprocessInvocationResponse(body, expected)
-	if err != nil || got.WorkflowRunID != "workflow_1" || got.Snapshot.Approval == nil || string(got.Archive) != string(archive) {
+	if err != nil || got.WorkflowRunID != "workflow_1" || got.Snapshot.WorkflowRunID != "workflow_1" || got.Snapshot.Approval == nil || string(got.Archive) != string(archive) {
 		t.Fatalf("decoded result = %+v, err=%v", got, err)
 	}
 	response.Attempt.Generation++
@@ -153,6 +153,12 @@ func TestDecodeSubprocessInvocationWaitingResponseVerifiesCheckpointAndSnapshotP
 	if _, err := DecodeSubprocessInvocationResponse(body, expected); err == nil {
 		t.Fatal("accepted a mismatched checkpoint digest")
 	}
+	response.ArchiveSHA256 = digestHex(archive)
+	response.Manifest.SourceSHA256 = strings.Repeat("0", 64)
+	body, _ = json.Marshal(response)
+	if _, err := DecodeSubprocessInvocationResponse(body, expected); err == nil {
+		t.Fatal("accepted a checkpoint from a different source digest")
+	}
 }
 
 func subprocessInvocationRequestFixture() SubprocessInvocationRequest {
@@ -164,10 +170,10 @@ func subprocessInvocationRequestFixture() SubprocessInvocationRequest {
 
 func checkpointManifestFor(request SubprocessInvocationRequest, attemptID string, generation int64, archive []byte) CheckpointManifest {
 	digest := sha256.Sum256(archive)
-	return CheckpointManifest{SchemaVersion: 1, TenantID: request.Command.TenantID, RunID: request.Command.WorkloadRunID,
+	return CheckpointManifest{SchemaVersion: 2, TenantID: request.Command.TenantID, RunID: request.Command.WorkloadRunID,
 		AttemptID: attemptID, Generation: fmt.Sprintf("generation-%03d", generation),
 		Subprocess: SubprocessSpec{Type: "speckit", Version: "1"}, CommitSHA: request.CommitSHA,
-		ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
+		SourceSHA256: request.SourceSHA256, ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
 }
 
 func digestHex(data []byte) string {

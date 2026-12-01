@@ -24,13 +24,15 @@ var (
 type ExecutionState string
 
 const (
-	Accepted  ExecutionState = "accepted"
-	Launching ExecutionState = "launching"
-	Running   ExecutionState = "running"
-	Succeeded ExecutionState = "succeeded"
-	Failed    ExecutionState = "failed"
-	Cancelled ExecutionState = "cancelled"
-	TimedOut  ExecutionState = "timed_out"
+	Accepted        ExecutionState = "accepted"
+	Launching       ExecutionState = "launching"
+	Running         ExecutionState = "running"
+	HandoffPending  ExecutionState = "handoff_pending"
+	WaitingApproval ExecutionState = "waiting_approval"
+	Succeeded       ExecutionState = "succeeded"
+	Failed          ExecutionState = "failed"
+	Cancelled       ExecutionState = "cancelled"
+	TimedOut        ExecutionState = "timed_out"
 )
 
 type CleanupState string
@@ -62,6 +64,8 @@ type Journal struct {
 	RuntimeSpecPayload   json.RawMessage `json:"runtime_specification_payload,omitempty"`
 	ResultPayload        json.RawMessage `json:"result_payload,omitempty"`
 	ResultPublished      bool            `json:"result_published"`
+	SubprocessHandoffRef json.RawMessage `json:"subprocess_handoff_ref,omitempty"`
+	HandoffPublished     bool            `json:"handoff_published"`
 	CleanupState         CleanupState    `json:"cleanup_state"`
 	CreatedAt            time.Time       `json:"created_at"`
 	UpdatedAt            time.Time       `json:"updated_at"`
@@ -124,6 +128,18 @@ func (j Journal) Validate() error {
 	}
 	if j.ResultPublished && j.CleanupState != CleanupConfirmed {
 		return errors.New("Workload result cannot be published before cleanup is confirmed")
+	}
+	if len(j.SubprocessHandoffRef) > 8192 || len(j.SubprocessHandoffRef) > 0 && !json.Valid(j.SubprocessHandoffRef) {
+		return errors.New("Workload Subprocess handoff reference is invalid")
+	}
+	if j.ExecutionState == HandoffPending && len(j.SubprocessHandoffRef) == 0 {
+		return errors.New("pending Subprocess handoff requires a durable reference")
+	}
+	if j.ExecutionState == WaitingApproval && len(j.SubprocessHandoffRef) == 0 {
+		return errors.New("waiting approval requires an adopted Subprocess handoff")
+	}
+	if j.HandoffPublished && (j.ExecutionState != WaitingApproval || len(j.SubprocessHandoffRef) == 0 || j.CleanupState != CleanupConfirmed) {
+		return errors.New("published Subprocess handoff must be adopted and cleaned up")
 	}
 	if len(j.ResultPayload) > 0 {
 		var result struct {
@@ -205,6 +221,10 @@ func ValidateUpdate(current Snapshot, next Journal) error {
 	if (old.ResultPublished && !next.ResultPublished) || (len(old.ResultPayload) > 0 && !bytes.Equal(old.ResultPayload, next.ResultPayload)) {
 		return ErrConflict
 	}
+	if (len(old.SubprocessHandoffRef) > 0 && !bytes.Equal(old.SubprocessHandoffRef, next.SubprocessHandoffRef)) ||
+		(old.HandoffPublished && !next.HandoffPublished) {
+		return ErrConflict
+	}
 	return nil
 }
 
@@ -243,7 +263,9 @@ func executionTransitionAllowed(from, to ExecutionState) bool {
 	case Launching:
 		return to == Running || to == Cancelled || to == Failed || to == TimedOut
 	case Running:
-		return to == Succeeded || to == Failed || to == Cancelled || to == TimedOut
+		return to == HandoffPending || to == Succeeded || to == Failed || to == Cancelled || to == TimedOut
+	case HandoffPending:
+		return to == WaitingApproval
 	default:
 		return false
 	}
@@ -267,7 +289,7 @@ func cleanupTransitionAllowed(from, to CleanupState) bool {
 
 func validExecutionState(state ExecutionState) bool {
 	switch state {
-	case Accepted, Launching, Running, Succeeded, Failed, Cancelled, TimedOut:
+	case Accepted, Launching, Running, HandoffPending, WaitingApproval, Succeeded, Failed, Cancelled, TimedOut:
 		return true
 	default:
 		return false
@@ -284,5 +306,5 @@ func validCleanupState(state CleanupState) bool {
 }
 
 func terminal(state ExecutionState) bool {
-	return state == Succeeded || state == Failed || state == Cancelled || state == TimedOut
+	return state == WaitingApproval || state == Succeeded || state == Failed || state == Cancelled || state == TimedOut
 }

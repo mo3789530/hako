@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,9 +74,9 @@ func testCheckpointSaveRequest() workloadagentcore.SaveCheckpointRequest {
 	archive := []byte("checkpoint")
 	digest := sha256.Sum256(archive)
 	return workloadagentcore.SaveCheckpointRequest{Archive: archive, Manifest: workloadagentcore.CheckpointManifest{
-		SchemaVersion: 1, TenantID: "tenant_1", RunID: "run_1", AttemptID: "attempt_1", Generation: "generation-001",
+		SchemaVersion: 2, TenantID: "tenant_1", RunID: "run_1", AttemptID: "attempt_1", Generation: "generation-001",
 		Subprocess: workloadagentcore.SubprocessSpec{Type: "direct", Version: "1"},
-		CommitSHA:  "0123456789abcdef0123456789abcdef01234567", ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive)),
+		CommitSHA:  "0123456789abcdef0123456789abcdef01234567", SourceSHA256: strings.Repeat("a", 64), ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive)),
 	}}
 }
 

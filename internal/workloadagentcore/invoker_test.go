@@ -3,6 +3,7 @@ package workloadagentcore
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -86,6 +87,36 @@ func TestInvokeOnceInvalidResponseCannotBeReplayed(t *testing.T) {
 	}
 	if _, _, err := InvokeOnce(context.Background(), prepared.store, claimed, prepared.lease, input, provider, now.Add(time.Second)); !errors.Is(err, ErrNotReady) || provider.calls != 1 {
 		t.Fatalf("invalid response was replayed: calls=%d err=%v", provider.calls, err)
+	}
+}
+
+func TestInvokeSubprocessOnceClaimsAndDecodesV2ResultWithoutReplay(t *testing.T) {
+	prepared, direct, now := preparedAgentCoreInput(t)
+	input := SubprocessInvocationRequest{Subprocess: SubprocessSpec{Type: "speckit", Version: "1"}, Command: direct.Command,
+		RepositoryID: direct.RepositoryID, CommitSHA: direct.CommitSHA, SourceSHA256: direct.SourceSHA256,
+		Task: direct.Task, SourceArchive: direct.SourceArchive, Mode: SubprocessInvocationStart}
+	archive := []byte("paused workflow checkpoint")
+	manifest := checkpointManifestFor(input, input.Command.AttemptID, input.Command.Generation, archive)
+	snapshot := SubprocessSnapshot{SchemaVersion: 1, TenantID: input.Command.TenantID, RunID: input.Command.WorkloadRunID,
+		AttemptID: input.Command.AttemptID, Generation: input.Command.Generation, Revision: 1,
+		Subprocess: SubprocessStateSpec{Type: "speckit", Version: "1"}, WorkflowRunID: "workflow_1", State: ProcessWaiting,
+		CurrentStep: "review-spec", Approval: &SubprocessApproval{ID: "approval_1", Revision: 1, Summary: "Review specification"},
+		UpdatedAt: now.UTC()}
+	response, err := json.Marshal(subprocessResponseEnvelope{SchemaVersion: SubprocessProtocolVersion, Attempt: subprocessAttemptPins(input),
+		WorkflowRunID: "workflow_1", Snapshot: snapshot, Manifest: &manifest,
+		ArchiveSHA256: digestHex(archive), Archive: base64.StdEncoding.EncodeToString(archive)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &fakeRuntimeInvoker{result: response}
+	claimed, result, err := InvokeSubprocessOnce(context.Background(), prepared.store, prepared.snapshot, prepared.lease, input, provider, now)
+	if err != nil || claimed.Journal.ExecutionState != workloadjournal.Running || result.Snapshot.WorkflowRunID != "workflow_1" ||
+		string(result.Archive) != string(archive) || provider.calls != 1 || provider.target != prepared.runtime ||
+		provider.session != prepared.snapshot.Journal.RuntimeHandle {
+		t.Fatalf("v2 invoke = journal:%+v result:%+v err:%v provider:%+v", claimed.Journal, result, err, provider)
+	}
+	if _, _, err := InvokeSubprocessOnce(context.Background(), prepared.store, claimed, prepared.lease, input, provider, now.Add(time.Second)); !errors.Is(err, ErrNotReady) || provider.calls != 1 {
+		t.Fatalf("v2 invocation was replayed: calls=%d err=%v", provider.calls, err)
 	}
 }
 

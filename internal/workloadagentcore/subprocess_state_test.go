@@ -17,6 +17,7 @@ func validSubprocessSnapshot() SubprocessSnapshot {
 		Generation:    2,
 		Revision:      3,
 		Subprocess:    SubprocessStateSpec{Type: "speckit", Version: "1"},
+		WorkflowRunID: "workflow_1",
 		State:         ProcessRunning,
 		CurrentStep:   "plan",
 		Artifacts: []SubprocessArtifact{{ID: "artifact-1", Name: "plan.md", Kind: "other", SizeBytes: 32,
@@ -95,6 +96,8 @@ func TestSubprocessSnapshotRequiresRevisionBoundSpecKitApproval(t *testing.T) {
 func TestSubprocessSnapshotRejectsInvalidAndPrivateFields(t *testing.T) {
 	for name, mutate := range map[string]func(*SubprocessSnapshot){
 		"unknown state":           func(s *SubprocessSnapshot) { s.State = "paused" },
+		"missing workflow run id": func(s *SubprocessSnapshot) { s.WorkflowRunID = "" },
+		"invalid workflow run id": func(s *SubprocessSnapshot) { s.WorkflowRunID = "../workflow" },
 		"invalid identity":        func(s *SubprocessSnapshot) { s.RunID = "../run" },
 		"invalid step":            func(s *SubprocessSnapshot) { s.CurrentStep = "Plan\nsecret" },
 		"failed without code":     func(s *SubprocessSnapshot) { s.State = ProcessFailed },

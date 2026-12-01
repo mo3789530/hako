@@ -260,13 +260,14 @@ class AgentCoreRuntime:
                 archive = create_checkpoint_archive(workspace, max_bytes=8 << 20)
                 checkpoint_archive = archive.data
                 checkpoint_manifest = {
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "tenant_id": request.attempt.tenant_id,
                     "run_id": request.attempt.run_id,
                     "attempt_id": request.attempt.attempt_id,
                     "generation": f"generation-{request.attempt.generation:03d}",
                     "subprocess": {"type": "speckit", "version": "1"},
                     "commit_sha": request.attempt.commit_sha,
+                    "source_sha256": request.attempt.source_sha256,
                     "archive_sha256": archive.sha256,
                     "archive_bytes": len(archive.data),
                 }

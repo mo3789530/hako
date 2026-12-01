@@ -86,6 +86,60 @@ func TestJournalRejectsResultPublicationBeforeCleanupConfirmation(t *testing.T) 
 	}
 }
 
+func TestJournalFencesAndRecoversPausedSubprocessHandoff(t *testing.T) {
+	now := time.Now().UTC()
+	j, err := New(Command{TenantID: "tenant_1", WorkloadRunID: "run_1", AttemptID: "attempt_1", Generation: 1,
+		ResourcePlaneID: "rp_1", IdempotencyToken: "token_1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.ExecutionState = Running
+	previous := Snapshot{Journal: j, ETag: "etag-running"}
+	pending := j
+	pending.ExecutionState = HandoffPending
+	pending.SubprocessHandoffRef = json.RawMessage(`{"checkpoint_ref":{},"snapshot_ref":{}}`)
+	pending.Revision++
+	pending.UpdatedAt = now.Add(time.Second)
+	if err := ValidateUpdate(previous, pending); err != nil {
+		t.Fatalf("persist pending handoff: %v", err)
+	}
+	if !recoverable(pending) {
+		t.Fatal("pending handoff was not scheduled for retry")
+	}
+	waiting := pending
+	waiting.ExecutionState = WaitingApproval
+	waiting.CleanupState = CleanupPending
+	waiting.Revision++
+	waiting.UpdatedAt = now.Add(2 * time.Second)
+	if err := ValidateUpdate(Snapshot{Journal: pending, ETag: "etag-pending"}, waiting); err != nil {
+		t.Fatalf("record adopted handoff: %v", err)
+	}
+	cleaned := waiting
+	cleaned.CleanupState = CleanupConfirmed
+	cleaned.Revision++
+	cleaned.UpdatedAt = now.Add(3 * time.Second)
+	if err := ValidateUpdate(Snapshot{Journal: waiting, ETag: "etag-waiting"}, cleaned); err != nil {
+		t.Fatalf("confirm Runtime cleanup: %v", err)
+	}
+	beforePublished := cleaned
+	cleaned.HandoffPublished = true
+	cleaned.Revision++
+	cleaned.UpdatedAt = now.Add(4 * time.Second)
+	if err := ValidateUpdate(Snapshot{Journal: beforePublished, ETag: "etag-cleaned"}, cleaned); err != nil {
+		t.Fatalf("acknowledge durable handoff: %v", err)
+	}
+	if recoverable(cleaned) {
+		t.Fatal("completed handoff remained in the recovery sweep")
+	}
+	mutated := cleaned
+	mutated.SubprocessHandoffRef = json.RawMessage(`{"different":true}`)
+	mutated.Revision++
+	mutated.UpdatedAt = now.Add(5 * time.Second)
+	if err := ValidateUpdate(Snapshot{Journal: cleaned, ETag: "etag-published"}, mutated); !errors.Is(err, ErrConflict) {
+		t.Fatal("accepted mutation of the durable handoff reference")
+	}
+}
+
 func TestFrozenSpecificationHashAndImmutability(t *testing.T) {
 	j, err := New(Command{TenantID: "tenant_1", WorkloadRunID: "run_1", AttemptID: "attempt_1", Generation: 1, ResourcePlaneID: "rp_1", IdempotencyToken: "token_1"}, time.Now().UTC())
 	if err != nil {

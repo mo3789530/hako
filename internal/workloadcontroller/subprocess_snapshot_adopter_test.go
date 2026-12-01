@@ -78,7 +78,7 @@ func TestSubprocessSnapshotAdopterRejectsStoreDigestMismatch(t *testing.T) {
 
 func subprocessSnapshotFixture() workloadagentcore.SubprocessSnapshot {
 	return workloadagentcore.SubprocessSnapshot{SchemaVersion: 1, TenantID: "tenant_1", RunID: "run_1", AttemptID: "attempt_1",
-		Generation: 1, Revision: 1, Subprocess: workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"},
+		Generation: 1, Revision: 1, Subprocess: workloadagentcore.SubprocessStateSpec{Type: "speckit", Version: "1"}, WorkflowRunID: "workflow_1",
 		State: workloadagentcore.ProcessRunning, UpdatedAt: time.Unix(10, 0).UTC()}
 }
 

@@ -11,9 +11,9 @@ import (
 func TestCheckpointManifestBindsVersionAndArchiveDigest(t *testing.T) {
 	archive := []byte("checkpoint bytes")
 	digest := sha256.Sum256(archive)
-	manifest := CheckpointManifest{SchemaVersion: 1, TenantID: "tenant", RunID: "run", AttemptID: "attempt",
+	manifest := CheckpointManifest{SchemaVersion: 2, TenantID: "tenant", RunID: "run", AttemptID: "attempt",
 		Generation: "generation-1", Subprocess: SubprocessSpec{Type: "direct", Version: "1"},
-		CommitSHA: "0123456789abcdef0123456789abcdef01234567", ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
+		CommitSHA: "0123456789abcdef0123456789abcdef01234567", SourceSHA256: strings.Repeat("a", 64), ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
 	first, err := manifest.SHA256()
 	if err != nil || first == "" {
 		t.Fatalf("manifest digest = %q, %v", first, err)
@@ -32,9 +32,9 @@ func TestCheckpointManifestBindsVersionAndArchiveDigest(t *testing.T) {
 func TestCheckpointManifestRejectsUnknownSubprocessVersionAndInvalidConfig(t *testing.T) {
 	archive := []byte("checkpoint bytes")
 	digest := sha256.Sum256(archive)
-	base := CheckpointManifest{SchemaVersion: 1, TenantID: "tenant", RunID: "run", AttemptID: "attempt",
+	base := CheckpointManifest{SchemaVersion: 2, TenantID: "tenant", RunID: "run", AttemptID: "attempt",
 		Generation: "generation-1", Subprocess: SubprocessSpec{Type: "speckit", Version: "1"},
-		CommitSHA: "0123456789abcdef0123456789abcdef01234567", ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
+		CommitSHA: "0123456789abcdef0123456789abcdef01234567", SourceSHA256: strings.Repeat("a", 64), ArchiveSHA256: hex.EncodeToString(digest[:]), ArchiveBytes: int64(len(archive))}
 	for name, mutate := range map[string]func(*CheckpointManifest){
 		"unknown version":   func(manifest *CheckpointManifest) { manifest.Subprocess.Version = "2" },
 		"non-object config": func(manifest *CheckpointManifest) { manifest.Subprocess.Config = json.RawMessage(`[]`) },
@@ -42,7 +42,9 @@ func TestCheckpointManifestRejectsUnknownSubprocessVersionAndInvalidConfig(t *te
 		"oversized config": func(manifest *CheckpointManifest) {
 			manifest.Subprocess.Config = json.RawMessage(`{"x":"` + strings.Repeat("x", maxCheckpointSubprocessConfigBytes) + `"}`)
 		},
-		"invalid commit": func(manifest *CheckpointManifest) { manifest.CommitSHA = strings.Repeat("g", 40) },
+		"invalid commit":        func(manifest *CheckpointManifest) { manifest.CommitSHA = strings.Repeat("g", 40) },
+		"invalid source digest": func(manifest *CheckpointManifest) { manifest.SourceSHA256 = "invalid" },
+		"old schema version":    func(manifest *CheckpointManifest) { manifest.SchemaVersion = 1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			manifest := base
