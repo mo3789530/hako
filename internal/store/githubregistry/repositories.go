@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/mo3789530/hako/internal/agenttask"
+	"github.com/mo3789530/hako/internal/authz"
 	"github.com/mo3789530/hako/internal/domain"
 	"github.com/mo3789530/hako/internal/githubwebhook"
 )
@@ -105,6 +106,9 @@ func SyncInstallationRepositories(ctx context.Context, tx pgx.Tx, tenantID domai
 		if _, err := tx.Exec(ctx, `DELETE FROM tenant_repository_members WHERE tenant_id = $1 AND installation_id = $2 AND github_repository_id = $3`, tenantID, event.InstallationID, repository.GitHubID); err != nil {
 			return fmt.Errorf("remove repository grants: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM tenant_repository_team_grants WHERE tenant_id = $1 AND installation_id = $2 AND github_repository_id = $3`, tenantID, event.InstallationID, repository.GitHubID); err != nil {
+			return fmt.Errorf("remove repository team grants: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM tenant_github_repositories
 			WHERE tenant_id = $1 AND installation_id = $2 AND github_repository_id = $3`, tenantID, event.InstallationID, repository.GitHubID); err != nil {
 			return fmt.Errorf("remove GitHub repository %d: %w", repository.GitHubID, err)
@@ -114,6 +118,10 @@ func SyncInstallationRepositories(ctx context.Context, tx pgx.Tx, tenantID domai
 }
 
 func ListRepositories(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, installationID int64) ([]Repository, error) {
+	return ListVisibleRepositories(ctx, tx, tenantID, installationID, "")
+}
+
+func ListVisibleRepositories(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, installationID int64, member domain.UserID) ([]Repository, error) {
 	if tx == nil || tenantID == "" || installationID <= 0 {
 		return nil, ErrInvalidInstallation
 	}
@@ -128,10 +136,15 @@ func ListRepositories(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, 
 	if !active {
 		return nil, ErrInstallationNotActive
 	}
-	rows, err := tx.Query(ctx, `SELECT tenant_id, installation_id, github_repository_id, owner_login, repository_name, default_branch,
+	query := `SELECT tenant_id, installation_id, github_repository_id, owner_login, repository_name, default_branch,
 		factory_enabled, factory_enabled_at, preview_enabled, preview_enabled_at, actions_runner_enabled, actions_runner_enabled_at, synchronized_at
-		FROM tenant_github_repositories WHERE tenant_id = $1 AND installation_id = $2
-		ORDER BY owner_login, repository_name, github_repository_id`, tenantID, installationID)
+		FROM tenant_github_repositories WHERE tenant_id = $1 AND installation_id = $3`
+	if member != "" {
+		query += ` AND github_repository_id IN (SELECT github_repository_id FROM (` + authz.RepositoryGrantsSQL + `) AS grants WHERE installation_id=$3)`
+	} else {
+		query += ` AND $2::text = ''`
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY owner_login, repository_name, github_repository_id`, tenantID, member, installationID)
 	if err != nil {
 		return nil, fmt.Errorf("list Tenant GitHub repositories: %w", err)
 	}
@@ -148,6 +161,9 @@ func ListRepositories(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate Tenant GitHub repositories: %w", err)
+	}
+	if member != "" && len(repositories) == 0 {
+		return nil, ErrInstallationNotActive
 	}
 	return repositories, nil
 }

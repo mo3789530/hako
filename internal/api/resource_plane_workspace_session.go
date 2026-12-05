@@ -15,8 +15,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
+	"github.com/mo3789530/hako/internal/authz"
 	"github.com/mo3789530/hako/internal/domain"
 	"github.com/mo3789530/hako/internal/store/transaction"
+	"github.com/mo3789530/hako/internal/store/workspaces"
 	"github.com/mo3789530/hako/internal/workspacesession"
 )
 
@@ -43,7 +45,7 @@ type activeWorkspaceSessionResponse struct {
 // getActiveWorkspaceSession exposes only the active bit to an authenticated
 // Resource Plane. The ticket claims are matched against the persisted row so
 // a valid Plane credential cannot mistake another user's session as active.
-func getActiveWorkspaceSession(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver) echo.HandlerFunc {
+func getActiveWorkspaceSession(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver, enforce bool) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
 		planeID := domain.ResourcePlaneID(c.Param("resource_plane_id"))
@@ -99,10 +101,11 @@ func getActiveWorkspaceSession(pool transaction.Beginner, resolveKey ResourcePla
 			var resourcePlaneID domain.ResourcePlaneID
 			var permissionsJSON string
 			var expiresAt time.Time
-			err := tx.QueryRow(ctx, `SELECT user_id, tenant_id, workspace_id, resource_plane_id, permissions_json, expires_at
+			var installationID, repositoryID int64
+			err := tx.QueryRow(ctx, `SELECT user_id, tenant_id, workspace_id, resource_plane_id, permissions_json, expires_at, 0::bigint, 0::bigint
 				FROM sessions WHERE id = $1
 				UNION ALL
-				SELECT s.user_id,s.tenant_id,s.workspace_id,s.resource_plane_id,s.permissions_json,s.expires_at
+				SELECT s.user_id,s.tenant_id,s.workspace_id,s.resource_plane_id,s.permissions_json,s.expires_at,s.installation_id,s.github_repository_id
 				FROM repository_preview_sessions s
 				JOIN repository_preview_runtime_allocations a ON a.tenant_id=s.tenant_id AND a.installation_id=s.installation_id
 				  AND a.github_repository_id=s.github_repository_id AND a.pull_request_number=s.pull_request_number AND a.generation=s.generation
@@ -110,7 +113,7 @@ func getActiveWorkspaceSession(pool transaction.Beginner, resolveKey ResourcePla
 				  AND p.github_repository_id=a.github_repository_id AND p.pull_request_number=a.pull_request_number
 				WHERE s.id=$1 AND s.expires_at>$2 AND a.desired_state='present' AND a.state='running'
 				  AND p.desired_state='present' AND p.generation=a.generation AND p.expires_at>$2
-				LIMIT 1`, claims.TicketID, now).Scan(&userID, &tenantID, &workspaceID, &resourcePlaneID, &permissionsJSON, &expiresAt)
+				LIMIT 1`, claims.TicketID, now).Scan(&userID, &tenantID, &workspaceID, &resourcePlaneID, &permissionsJSON, &expiresAt, &installationID, &repositoryID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return false, nil
 			}
@@ -121,9 +124,17 @@ func getActiveWorkspaceSession(pool transaction.Beginner, resolveKey ResourcePla
 			if json.Unmarshal([]byte(permissionsJSON), &storedPermissions) != nil {
 				return false, nil
 			}
-			return userID == claims.UserID && tenantID == claims.TenantID && workspaceID == claims.WorkspaceID &&
+			matches := userID == claims.UserID && tenantID == claims.TenantID && workspaceID == claims.WorkspaceID &&
 				resourcePlaneID == claims.ResourcePlane && equalSessionPermissions(storedPermissions, claims.Permissions) &&
-				expiresAt.Unix() == claims.ExpiresAt && expiresAt.After(now), nil
+				expiresAt.Unix() == claims.ExpiresAt && expiresAt.After(now)
+			if !matches || !enforce {
+				return matches, nil
+			}
+			if installationID != 0 {
+				key := authz.RepositoryKey{TenantID: tenantID, InstallationID: installationID, RepositoryID: repositoryID}
+				return sessionAuthorizationResult(authz.RequireRepositoryAction(ctx, tx, userID, key, authz.RepositoryRead))
+			}
+			return authorizeWorkspaceSessionRepository(ctx, tx, tenantID, workspaceID, userID)
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusServiceUnavailable, "Workspace session lookup is unavailable")
@@ -131,6 +142,26 @@ func getActiveWorkspaceSession(pool transaction.Beginner, resolveKey ResourcePla
 		c.Response().Header().Set("Cache-Control", "no-store")
 		return c.JSON(http.StatusOK, activeWorkspaceSessionResponse{Active: active})
 	}
+}
+
+func authorizeWorkspaceSessionRepository(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, workspaceID domain.WorkspaceID, userID domain.UserID) (bool, error) {
+	member, err := authz.RequireTenantMembership(ctx, tx, userID, tenantID)
+	if err != nil {
+		return sessionAuthorizationResult(err)
+	}
+	view, err := workspaces.GetVisible(ctx, tx, tenantID, workspaceID, userID, member.Role)
+	if err != nil {
+		return sessionAuthorizationResult(err)
+	}
+	return sessionAuthorizationResult(workspaces.CheckRepositoryAction(ctx, tx, userID, view.Workspace, authz.RepositoryRun))
+}
+
+func sessionAuthorizationResult(err error) (bool, error) {
+	if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, authz.ErrRepositoryAccessDenied) ||
+		errors.Is(err, authz.ErrRepositoryActionDenied) || errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func equalSessionPermissions(left, right []workspacesession.Permission) bool {

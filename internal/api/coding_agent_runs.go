@@ -79,7 +79,7 @@ func createCodingAgentRun(pool transaction.Beginner, config WorkspaceCreateConfi
 			CommitSHA: request.CommitSHA, TriggerEvent: "web", RuntimeClass: "standard", SubprocessType: "direct", SubprocessVersion: "1",
 			TrustLevel: domain.WorkloadUntrusted, IdempotencyKey: idempotencyKey, TimeoutSeconds: int64(workloads.DefaultTimeout / time.Second), CreatedAt: now}
 		result, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (domain.WorkloadRun, error) {
-			if _, err := authz.RequireTenantRole(ctx, tx, user.ID, tenantID, domain.TenantRoleOwner, domain.TenantRoleAdmin); err != nil {
+			if err := requireCodingAgentRepository(c, tx, user.ID, workloadRepositoryKey(run)); err != nil {
 				return domain.WorkloadRun{}, err
 			}
 			var defaultBranch string
@@ -148,8 +148,11 @@ func createCodingAgentRun(pool transaction.Beginner, config WorkspaceCreateConfi
 			}
 			return stored, nil
 		})
-		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, workloads.ErrNotFound) {
+		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, authz.ErrRepositoryAccessDenied) || errors.Is(err, workloads.ErrNotFound) {
 			return tenantNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
 		}
 		if errors.Is(err, errCodingAgentCapabilityUnavailable) {
 			return c.JSON(http.StatusConflict, errorResponse{Error: errorBody{Code: "coding_agent_capability_unavailable", Message: "Coding Agent execution is not enabled for this Repository"}})

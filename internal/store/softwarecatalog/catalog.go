@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/mo3789530/hako/internal/authz"
 	"github.com/mo3789530/hako/internal/deploypolicy"
 	"github.com/mo3789530/hako/internal/softwarecatalog"
 )
@@ -20,15 +22,26 @@ var (
 )
 
 func List(ctx context.Context, tx pgx.Tx, tenantID string) ([]softwarecatalog.Service, error) {
+	return ListVisible(ctx, tx, tenantID, "")
+}
+
+func ListVisible(ctx context.Context, tx pgx.Tx, tenantID, memberID string) ([]softwarecatalog.Service, error) {
 	if ctx == nil || tx == nil || tenantID == "" {
 		return nil, softwarecatalog.ErrInvalid
 	}
-	rows, err := tx.Query(ctx, `SELECT c.tenant_id,c.service_id,c.owner_team,c.installation_id,c.github_repository_id,
+	query := `SELECT c.tenant_id,c.service_id,c.owner_team,c.installation_id,c.github_repository_id,
 		r.owner_login || '/' || r.repository_name,c.runtime,c.language,c.dependencies,COALESCE(c.production_url,'')
 		FROM tenant_software_catalog_services c
 		JOIN tenant_github_repositories r ON r.tenant_id=c.tenant_id AND r.installation_id=c.installation_id
 			AND r.github_repository_id=c.github_repository_id
-		WHERE c.tenant_id=$1 ORDER BY c.service_id`, tenantID)
+		WHERE c.tenant_id=$1`
+	args := []any{tenantID}
+	if memberID != "" {
+		query += ` AND EXISTS (SELECT 1 FROM (` + authz.RepositoryGrantsSQL + `) grants
+			WHERE grants.installation_id=c.installation_id AND grants.github_repository_id=c.github_repository_id)`
+		args = append(args, memberID)
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY c.service_id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list Tenant Software Catalog: %w", err)
 	}
@@ -48,6 +61,15 @@ func List(ctx context.Context, tx pgx.Tx, tenantID string) ([]softwarecatalog.Se
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read Tenant Software Catalog: %w", err)
+	}
+	if memberID != "" {
+		visible := make(map[string]bool, len(items))
+		for _, item := range items {
+			visible[item.ServiceID] = true
+		}
+		for i := range items {
+			items[i].Dependencies = slices.DeleteFunc(items[i].Dependencies, func(id string) bool { return !visible[id] })
+		}
 	}
 	return items, nil
 }

@@ -66,7 +66,12 @@ func createRepositoryPreviewSession(pool transaction.Beginner, issuer workspaces
 		}
 		now := time.Now().UTC()
 		result, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (repositoryPreviewSessionResponse, error) {
-			if _, err := authz.RequireTenantMembership(ctx, tx, user.ID, tenantID); err != nil {
+			if repositoryAuthorizationEnabled(c) {
+				key := authz.RepositoryKey{TenantID: tenantID, InstallationID: installationID, RepositoryID: repositoryID}
+				if err := authz.RequireRepositoryAction(ctx, tx, user.ID, key, authz.RepositoryRead); err != nil {
+					return repositoryPreviewSessionResponse{}, err
+				}
+			} else if _, err := authz.RequireTenantMembership(ctx, tx, user.ID, tenantID); err != nil {
 				return repositoryPreviewSessionResponse{}, err
 			}
 			var workspaceID domain.WorkspaceID
@@ -137,6 +142,9 @@ func createRepositoryPreviewSession(pool transaction.Beginner, issuer workspaces
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) {
 			return tenantNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryAccessDenied) {
+			return workspaceNotFound(c)
 		}
 		if errors.Is(err, errRepositoryPreviewNotRunning) {
 			return c.JSON(http.StatusConflict, errorResponse{Error: errorBody{Code: "preview_not_running", Message: "Repository Preview is not running"}})

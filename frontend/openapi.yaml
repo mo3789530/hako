@@ -32,7 +32,7 @@ paths:
     get:
       operationId: listGitHubInstallations
       summary: List active and pending Tenant GitHub App installation claims
-      description: Requires Tenant Owner or Admin membership.
+      description: Tenant Owner and Admin see all records. Members see records within their grants when repository authorization is enabled.
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -58,7 +58,7 @@ paths:
     get:
       operationId: listGitHubInstallationRepositories
       summary: List registered repositories for an Installation
-      description: Requires Tenant Owner or Admin membership.
+      description: Tenant Owner and Admin see all records. Members see records within their grants when repository authorization is enabled.
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - name: installation_id
@@ -91,7 +91,7 @@ paths:
     get:
       operationId: getCodingAgentCapabilities
       summary: Report runnable Coding Agent combinations for an opted-in repository
-      description: Requires Tenant Owner or Admin membership. Only currently executable combinations are returned; a disabled response includes no runnable combinations.
+      description: Requires Tenant Owner/Admin or a repository Operator grant when repository authorization is enabled. Only currently executable combinations are returned.
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - name: installation_id
@@ -127,7 +127,7 @@ paths:
     post:
       operationId: createCodingAgentRun
       summary: Create an Agent Run from an authorized Web Console task
-      description: Requires Tenant Owner or Admin membership, an enabled Factory Repository and native Agent model credential, and the default-off Agent Run feature gate. Only the currently supported AgentCore/Hako/Direct combination is accepted.
+      description: Requires Tenant Owner/Admin or a repository Operator grant when repository authorization is enabled, an enabled Factory Repository and native Agent model credential, and the Agent Run feature gate. Only the AgentCore/Hako/Direct combination is accepted.
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - name: Idempotency-Key
@@ -264,6 +264,220 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/teams:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      operationId: listRepositoryTeams
+      summary: List teams
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      responses:
+        '200':
+          description: Request completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryTeamList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      operationId: createRepositoryTeam
+      summary: Create a team
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepositoryTeamName'
+      responses:
+        '201':
+          description: Request completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryTeam'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '409':
+          description: Team name is already in use
+  /v1/tenants/{tenant_id}/teams/{team_id}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/TeamId'
+    put:
+      operationId: renameRepositoryTeam
+      summary: Rename a team
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepositoryTeamName'
+      responses:
+        '204':
+          description: Request completed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '409':
+          description: Team name is already in use
+    delete:
+      operationId: deleteRepositoryTeam
+      summary: Delete a team and its grants
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      responses:
+        '204':
+          description: Request completed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/teams/{team_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/TeamId'
+    get:
+      operationId: listRepositoryTeamMembers
+      summary: List current team members
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      responses:
+        '200':
+          description: Request completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryTeamMemberList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/teams/{team_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/TeamId'
+      - $ref: '#/components/parameters/TeamUserId'
+    put:
+      operationId: addRepositoryTeamMember
+      summary: Add a current tenant member to a team
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      responses:
+        '204':
+          description: Request completed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      operationId: removeRepositoryTeamMember
+      summary: Remove a team member
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      responses:
+        '204':
+          description: Request completed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/teams/{team_id}/repositories:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/TeamId'
+    get:
+      operationId: listRepositoryTeamGrants
+      summary: List current team grants
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      responses:
+        '200':
+          description: Request completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryTeamGrantList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/teams/{team_id}/repositories/{installation_id}/{repository_id}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/TeamId'
+      - $ref: '#/components/parameters/TeamInstallationId'
+      - $ref: '#/components/parameters/TeamRepositoryId'
+    put:
+      operationId: setRepositoryTeamGrant
+      summary: Set a repository grant
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepositoryTeamGrantInput'
+      responses:
+        '204':
+          description: Request completed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      operationId: removeRepositoryTeamGrant
+      summary: Remove a repository grant
+      description: Requires Tenant Owner or Admin membership and enabled GitHub App management.
+      responses:
+        '204':
+          description: Request completed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
 components:
   securitySchemes:
     CognitoAccessToken:
@@ -272,6 +486,34 @@ components:
       bearerFormat: JWT
       description: Cognito access token with the hako/api scope.
   parameters:
+    TeamId:
+      name: team_id
+      in: path
+      required: true
+      schema:
+        type: string
+    TeamUserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+    TeamInstallationId:
+      name: installation_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    TeamRepositoryId:
+      name: repository_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     TenantId:
       name: tenant_id
       in: path
@@ -336,6 +578,69 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    RepositoryTeamName:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    RepositoryTeam:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    RepositoryTeamRole:
+      type: string
+      enum: [viewer, operator]
+    RepositoryTeamGrantInput:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/RepositoryTeamRole'
+    RepositoryTeamGrant:
+      type: object
+      required: [installation_id, repository_id, role]
+      properties:
+        installation_id:
+          type: integer
+          format: int64
+        repository_id:
+          type: integer
+          format: int64
+        role:
+          $ref: '#/components/schemas/RepositoryTeamRole'
+    RepositoryTeamList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepositoryTeam'
+    RepositoryTeamMemberList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+    RepositoryTeamGrantList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepositoryTeamGrant'
     TenantRole:
       type: string
       enum: [owner, admin, member]
@@ -355,6 +660,8 @@ components:
       additionalProperties: false
       required: [items, limit, offset]
       properties:
+        team_management_enabled:
+          type: boolean
         items:
           type: array
           items:

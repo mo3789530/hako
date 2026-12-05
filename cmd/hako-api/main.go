@@ -59,6 +59,7 @@ func main() {
 		runtimeClass = "standard"
 	}
 	createConfig := api.WorkspaceCreateConfig{
+		RepositoryAuthorizationEnabled: strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_REPOSITORY_AUTHORIZATION_ENABLED")), "true"),
 		Region:                         strings.TrimSpace(os.Getenv("HAKO_DEFAULT_RESOURCE_PLANE_REGION")),
 		RequiredCapabilities:           []string{"microvm"},
 		RuntimeClass:                   runtimeClass,

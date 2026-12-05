@@ -7,6 +7,7 @@ import { APIError, apiErrorMessage, getAPI, postAPI } from './api'
 import { boardColumn, boardColumns } from './board'
 import { downloadWorkloadArtifact } from './artifacts'
 import type { components } from './api.generated'
+import { RepositoryTeamsPage } from './pages/RepositoryTeamsPage'
 import './style.css'
 
 function Layout() {
@@ -34,7 +35,7 @@ function TenantEntry() {
   const result = useQuery({ queryKey: ['tenants', offset], queryFn: ({ signal }) => getAPI<components['schemas']['TenantList']>('/v1/tenants?limit=100&offset=' + offset, signal), retry: false })
   if (result.isPending) return <p>読み込み中…</p>
   if (result.error) return result.error instanceof APIError && result.error.status === 401 ? <Login /> : <section><p role="alert">{apiErrorMessage(result.error, 'テナント')}</p><button onClick={() => void result.refetch()}>再読み込み</button></section>
-  return <>{result.data.items.length === 0 ? <p>テナントがありません。</p> : <ul>{result.data.items.map((tenant) => <li key={tenant.id}><strong>{tenant.name}</strong> ({tenant.role})　<Link to="/tenants/$tenantId/runs" params={{ tenantId: tenant.id }}>Run 一覧</Link>　<Link to="/tenants/$tenantId/runs/new" params={{ tenantId: tenant.id }}>設定プレビュー</Link></li>)}</ul>}<button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>前へ</button>{' '}<button disabled={result.data.items.length < 100} onClick={() => setOffset(offset + 100)}>次へ</button></>
+  return <>{result.data.items.length === 0 ? <p>テナントがありません。</p> : <ul>{result.data.items.map((tenant) => <li key={tenant.id}><strong>{tenant.name}</strong> ({tenant.role})　<Link to="/tenants/$tenantId/runs" params={{ tenantId: tenant.id }}>Run 一覧</Link>　<Link to="/tenants/$tenantId/runs/new" params={{ tenantId: tenant.id }}>設定プレビュー</Link>{result.data.team_management_enabled && (tenant.role === 'owner' || tenant.role === 'admin') && <>　<Link to="/tenants/$tenantId/teams" params={{ tenantId: tenant.id }}>チーム管理</Link></>}</li>)}</ul>}<button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>前へ</button>{' '}<button disabled={result.data.items.length < 100} onClick={() => setOffset(offset + 100)}>次へ</button></>
 }
 type Artifact = components['schemas']['WorkloadArtifact']
 type Run = components['schemas']['WorkloadRun']
@@ -193,8 +194,12 @@ const previewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tena
 const callbackRoute = createRoute({ getParentRoute: () => rootRoute, path: '/auth/callback', component: Callback })
 const runsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tenants/$tenantId/runs', component: Runs })
 const detailRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tenants/$tenantId/runs/$runId', component: RunDetail })
+const teamsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tenants/$tenantId/teams', component: function Teams() {
+  const { tenantId } = teamsRoute.useParams()
+  return <RepositoryTeamsPage key={tenantId} tenantId={tenantId} />
+} })
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, previewRoute, callbackRoute, runsRoute, detailRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, previewRoute, callbackRoute, runsRoute, detailRoute, teamsRoute]),
   defaultNotFoundComponent: () => <p>ページが見つかりません。</p>,
   defaultErrorComponent: () => <p>画面の表示に失敗しました。</p>,
 })

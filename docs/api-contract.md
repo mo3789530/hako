@@ -71,12 +71,31 @@ resource was not found or is unavailable, and 409 asks the user to reload.
 This keeps existence-hiding behavior intact and prevents backend details from
 being exposed in the browser.
 
+## Repository teams
+
+When GitHub App management is enabled, Tenant Owners and Admins can use these routes under
+`/v1/tenants/{tenant_id}/teams`.
+
+| Route suffix | Methods | Request or response |
+| --- | --- | --- |
+| Empty | GET, POST | List teams as `{items:[{id,name}]}`. Create with `{name}` and receive the created team. |
+| `/{team_id}` | PUT, DELETE | Rename with `{name}` or remove the team, memberships, and grants. Returns 204. |
+| `/{team_id}/members` | GET | List current team member IDs as `{items:[user_id]}`. |
+| `/{team_id}/members/{user_id}` | PUT, DELETE | Add a current tenant member or remove the membership. Returns 204. |
+| `/{team_id}/repositories` | GET | List active grants with installation ID, repository ID, and role. |
+| `/{team_id}/repositories/{installation_id}/{repository_id}` | PUT, DELETE | Set `{role:"viewer"}` or `{role:"operator"}`, or revoke the grant. Returns 204. |
+
+The tenant list reports `team_management_enabled` for the Console. With
+`HAKO_REPOSITORY_AUTHORIZATION_ENABLED=true`, member access is evaluated
+against current direct and team grants. See the [rollout steps](../tasks/repository-team-access.md).
+
 ## Tenant GitHub App metadata
 
 Tenant App metadata routes are registered only when
 `HAKO_GITHUB_APP_MANAGEMENT_ENABLED=true`. They require a Cognito access token
 with `hako/api`, a Hako user, and Owner/Admin membership in the path Tenant.
 Other members and callers from another Tenant receive the hidden 404 response.
+
 
 `GET /v1/tenants/{tenant_id}/github/apps` accepts `limit` (default 50, range
 1–100) and `offset` (range 0–10,000). `POST` on that path creates an inert

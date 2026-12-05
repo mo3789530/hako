@@ -36,8 +36,12 @@ func listTenantSoftwareCatalog(pool transaction.Beginner) echo.HandlerFunc {
 		}
 		tenantID := domain.TenantID(strings.TrimSpace(c.Param("tenant_id")))
 		items, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) ([]softwarecatalog.Service, error) {
-			if _, err := authz.RequireTenantMembership(ctx, tx, user.ID, tenantID); err != nil {
+			member, err := authz.RequireTenantMembership(ctx, tx, user.ID, tenantID)
+			if err != nil {
 				return nil, err
+			}
+			if repositoryAuthorizationEnabled(c) && member.Role == domain.TenantRoleMember {
+				return storecatalog.ListVisible(ctx, tx, string(tenantID), string(user.ID))
 			}
 			return storecatalog.List(ctx, tx, string(tenantID))
 		})

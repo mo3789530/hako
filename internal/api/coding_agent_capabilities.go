@@ -44,7 +44,8 @@ func getCodingAgentCapabilities(pool transaction.Beginner, config WorkspaceCreat
 			return c.JSON(http.StatusBadRequest, errorResponse{Error: errorBody{Code: "invalid_request", Message: "Tenant, Installation, and Repository are required"}})
 		}
 		result, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (codingAgentCapabilitiesResponse, error) {
-			if _, err := authz.RequireTenantRole(ctx, tx, user.ID, tenantID, domain.TenantRoleOwner, domain.TenantRoleAdmin); err != nil {
+			key := authz.RepositoryKey{TenantID: tenantID, InstallationID: installationID, RepositoryID: repositoryID}
+			if err := requireCodingAgentRepository(c, tx, user.ID, key); err != nil {
 				return codingAgentCapabilitiesResponse{}, err
 			}
 			var factoryEnabled, modelEnabled, modelCredentialReady, githubIntegrationReady bool
@@ -80,8 +81,11 @@ func getCodingAgentCapabilities(pool transaction.Beginner, config WorkspaceCreat
 			}
 			return runnableCodingAgentCapabilities(config, factoryEnabled, modelEnabled, modelCredentialReady, githubIntegrationReady), nil
 		})
-		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, workloads.ErrNotFound) {
+		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, authz.ErrRepositoryAccessDenied) || errors.Is(err, workloads.ErrNotFound) {
 			return tenantNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
 		}
 		if err != nil {
 			return databaseUnavailable(c)

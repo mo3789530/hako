@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/mo3789530/hako/internal/authz"
 	"github.com/mo3789530/hako/internal/domain"
 	"github.com/mo3789530/hako/internal/store/quotas"
 )
@@ -123,6 +124,10 @@ func ReadQuotaUsage(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID) (Q
 // ListVisible returns the workspaces the supplied Tenant membership may see.
 // Members see their own; Owners and Admins see all within the Tenant.
 func ListVisible(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, userID domain.UserID, role domain.TenantRole, limit, offset int) (ListResult, error) {
+	return ListRepositoryVisible(ctx, tx, tenantID, userID, role, limit, offset, false)
+}
+
+func ListRepositoryVisible(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, userID domain.UserID, role domain.TenantRole, limit, offset int, enforce bool) (ListResult, error) {
 	if tx == nil {
 		return ListResult{}, errors.New("transaction is required")
 	}
@@ -133,17 +138,21 @@ func ListVisible(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, userI
 		return ListResult{}, errors.New("Workspace page size or offset is out of range")
 	}
 	var result ListResult
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM workspaces w WHERE w.tenant_id = $1 AND ($3 <> 'member' OR w.owner_id = $2)`, tenantID, userID, role).Scan(&result.Total); err != nil {
+	from := ` FROM workspaces w
+		LEFT JOIN workspace_github_checkouts c ON c.tenant_id=w.tenant_id AND c.workspace_id=w.id
+		JOIN workspace_status s ON s.workspace_id = w.id
+		WHERE w.tenant_id = $1 AND ($3 <> 'member' OR w.owner_id = $2)`
+	if enforce && role == domain.TenantRoleMember {
+		from += ` AND (c.workspace_id IS NULL OR EXISTS (SELECT 1 FROM (` + authz.RepositoryGrantsSQL + `) grants
+			WHERE grants.installation_id=c.installation_id AND grants.github_repository_id=c.github_repository_id))`
+	}
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*)`+from, tenantID, userID, role).Scan(&result.Total); err != nil {
 		return ListResult{}, fmt.Errorf("count visible Workspaces: %w", err)
 	}
 	rows, err := tx.Query(ctx, `SELECT w.id, w.tenant_id, w.owner_id, w.name, w.runtime_class, w.image, w.created_at, w.updated_at,
 		c.installation_id, c.github_repository_id, c.owner_login, c.repository_name, c.default_branch, c.commit_sha, c.checkout_state,
-		s.workspace_id, s.desired_state, s.observed_state, s.updated_at
-		FROM workspaces w
-		LEFT JOIN workspace_github_checkouts c ON c.tenant_id=w.tenant_id AND c.workspace_id=w.id
-		JOIN workspace_status s ON s.workspace_id = w.id
-		WHERE w.tenant_id = $1 AND ($3 <> 'member' OR w.owner_id = $2)
-		ORDER BY w.created_at DESC, w.id DESC LIMIT $4 OFFSET $5`, tenantID, userID, role, limit, offset)
+		s.workspace_id, s.desired_state, s.observed_state, s.updated_at`+from+
+		` ORDER BY w.created_at DESC, w.id DESC LIMIT $4 OFFSET $5`, tenantID, userID, role, limit, offset)
 	if err != nil {
 		return ListResult{}, fmt.Errorf("list visible Workspaces: %w", err)
 	}
@@ -161,6 +170,18 @@ func ListVisible(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, userI
 		return ListResult{}, fmt.Errorf("iterate visible Workspaces: %w", err)
 	}
 	return result, nil
+}
+
+func CheckRepositoryAction(ctx context.Context, tx pgx.Tx, userID domain.UserID, workspace domain.Workspace, action authz.RepositoryAction) error {
+	if workspace.Repository == nil {
+		return nil
+	}
+	key := authz.RepositoryKey{TenantID: workspace.TenantID, InstallationID: workspace.Repository.InstallationID, RepositoryID: workspace.Repository.GitHubRepositoryID}
+	err := authz.RequireRepositoryAction(ctx, tx, userID, key, action)
+	if errors.Is(err, authz.ErrRepositoryAccessDenied) {
+		return ErrWorkspaceAccessDenied
+	}
+	return err
 }
 
 // GetVisible returns a Workspace only when its Tenant and owner visibility

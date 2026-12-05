@@ -67,7 +67,7 @@ func createWorkspaceSession(pool transaction.Beginner, issuer workspacesession.I
 			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND expires_at <= $3`, tenantID, user.ID, now); err != nil {
 				return createWorkspaceSessionResponse{}, err
 			}
-			view, err := workspaces.GetVisible(ctx, tx, tenantID, workspaceID, user.ID, membership.Role)
+			view, err := getWorkspaceForAction(c, tx, membership, workspaceID, authz.RepositoryRun)
 			if err != nil {
 				return createWorkspaceSessionResponse{}, err
 			}
@@ -112,6 +112,9 @@ func createWorkspaceSession(pool transaction.Beginner, issuer workspacesession.I
 		if errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
 			return workspaceNotFound(c)
 		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
+		}
 		if errors.Is(err, errWorkspaceNotRunning) {
 			return c.JSON(http.StatusConflict, errorResponse{Error: errorBody{Code: "workspace_not_running", Message: "Workspace must be running before a session can be opened"}})
 		}
@@ -137,7 +140,7 @@ func revokeWorkspaceSession(pool transaction.Beginner) echo.HandlerFunc {
 			if err != nil {
 				return struct{}{}, err
 			}
-			if _, err := workspaces.GetVisible(ctx, tx, tenantID, workspaceID, user.ID, membership.Role); err != nil {
+			if _, err := getWorkspaceForAction(c, tx, membership, workspaceID, authz.RepositoryRead); err != nil {
 				return struct{}{}, err
 			}
 			var revokedID string

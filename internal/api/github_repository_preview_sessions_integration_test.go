@@ -39,6 +39,9 @@ func TestRepositoryPreviewSessionIsTenantScopedAndFencedByPreviewLifecycle(t *te
 		`INSERT INTO tenant_github_installations(tenant_id,installation_id,account_login,status,requested_by,requested_at,updated_at) VALUES ('tenant_preview_session',8801,'acme','active','usr_preview_session_owner',now(),now())`,
 		`INSERT INTO github_app_installation_bindings(installation_id,tenant_id,bound_at) VALUES (8801,'tenant_preview_session',now())`,
 		`INSERT INTO tenant_github_repositories(tenant_id,installation_id,github_repository_id,owner_login,repository_name,default_branch,synchronized_at) VALUES ('tenant_preview_session',8801,8802,'acme','preview-session','main',now())`,
+		`INSERT INTO tenant_teams (tenant_id,id,name,created_at) VALUES ('tenant_preview_session','team_preview','Preview',now())`,
+		`INSERT INTO tenant_team_members SELECT tenant_id,'team_preview',user_id,joined_at FROM tenant_members WHERE tenant_id='tenant_preview_session'`,
+		`INSERT INTO tenant_repository_team_grants SELECT tenant_id,installation_id,8802,'team_preview','viewer',bound_at FROM github_app_installation_bindings WHERE tenant_id='tenant_preview_session'`,
 		`INSERT INTO repository_previews(tenant_id,installation_id,github_repository_id,pull_request_number,head_sha,head_ref,desired_state,state,last_delivery_id,last_event_at,generation,expires_at,created_at,updated_at)
 		 VALUES ('tenant_preview_session',8801,8802,19,$1,'feature/session','present','awaiting_runtime','40000000-0000-4000-8000-000000000001',now(),2,now()+interval '1 minute',now(),now())`,
 		`INSERT INTO repository_preview_runtime_allocations(tenant_id,installation_id,github_repository_id,pull_request_number,generation,head_sha,head_ref,desired_state,state,expires_at,resource_plane_id,workspace_id,microvm_id,gateway_route_id,created_at,updated_at)
@@ -76,8 +79,9 @@ func TestRepositoryPreviewSessionIsTenantScopedAndFencedByPreviewLifecycle(t *te
 	key := []byte(strings.Repeat("p", 32))
 	ticketIssuer := &workspacesession.Ed25519Issuer{KeyID: "preview-session-key", PrivateKey: ticketPrivate, TTL: 2 * time.Minute}
 	handler := NewHandler(verifier, pool, WorkspaceCreateConfig{
-		GitHubAppManagementEnabled:   true,
-		WorkspaceSessionTicketIssuer: ticketIssuer,
+		RepositoryAuthorizationEnabled: true,
+		GitHubAppManagementEnabled:     true,
+		WorkspaceSessionTicketIssuer:   ticketIssuer,
 		ResourcePlaneWorkspaceSessionKeyResolver: func(_ context.Context, planeID domain.ResourcePlaneID) ([]byte, error) {
 			if planeID != "rp_preview_session" {
 				return nil, errors.New("unknown Resource Plane")
@@ -114,7 +118,7 @@ func TestRepositoryPreviewSessionIsTenantScopedAndFencedByPreviewLifecycle(t *te
 		claims.WorkspaceID != "prvws_preview_session" || claims.ResourcePlane != "rp_preview_session" || time.Unix(claims.ExpiresAt, 0).After(response.ExpiresAt) {
 		t.Fatalf("Preview ticket claims = %+v, error=%v", claims, err)
 	}
-	lookupHandler := NewHandler(nil, pool, WorkspaceCreateConfig{ResourcePlaneWorkspaceSessionKeyResolver: func(context.Context, domain.ResourcePlaneID) ([]byte, error) { return key, nil }})
+	lookupHandler := NewHandler(nil, pool, WorkspaceCreateConfig{RepositoryAuthorizationEnabled: true, ResourcePlaneWorkspaceSessionKeyResolver: func(context.Context, domain.ResourcePlaneID) ([]byte, error) { return key, nil }})
 	lookupServer := httptest.NewTLSServer(lookupHandler)
 	defer lookupServer.Close()
 	activeLookup, err := workspacesession.NewHTTPActiveSessionLookup(workspacesession.HTTPActiveSessionLookupConfig{
@@ -125,6 +129,18 @@ func TestRepositoryPreviewSessionIsTenantScopedAndFencedByPreviewLifecycle(t *te
 	}
 	if active, err := activeLookup.IsActive(ctx, claims); err != nil || !active {
 		t.Fatalf("active Preview session lookup = %v, %v; want true", active, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM tenant_team_members WHERE tenant_id='tenant_preview_session' AND team_id='team_preview'`); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := activeLookup.IsActive(ctx, claims); err != nil || active {
+		t.Fatalf("Preview session remained active after team revocation = %v, %v", active, err)
+	}
+	if denied := request("preview-session-owner", http.MethodPost, path, `{}`); denied.Code != http.StatusNotFound {
+		t.Fatalf("revoked user received Preview session: HTTP %d %s", denied.Code, denied.Body)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tenant_team_members SELECT tenant_id,'team_preview',user_id,joined_at FROM tenant_members WHERE tenant_id='tenant_preview_session'`); err != nil {
+		t.Fatal(err)
 	}
 	if foreign := request("preview-session-foreign", http.MethodPost, path, `{}`); foreign.Code != http.StatusNotFound {
 		t.Fatalf("foreign Tenant session request = HTTP %d %s", foreign.Code, foreign.Body.String())

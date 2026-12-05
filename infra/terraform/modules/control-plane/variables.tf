@@ -868,6 +868,12 @@ variable "enable_coding_agent_run_creation" {
   }
 }
 
+variable "enable_repository_authorization" {
+  description = "Enforce current repository grants for tenant members after repository access assignments have been verified."
+  type        = bool
+  default     = false
+}
+
 variable "enable_webhook_workload_triggers" {
   description = "Opt in to per-repository push/pull_request verification Jobs; requires the webhook processor, Workload Runs, Checks delivery, and Dispatcher."
   type        = bool

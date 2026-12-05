@@ -19,14 +19,18 @@ export function apiErrorMessage(error: unknown, resource: string): string {
 }
 
 export async function getAPI<T>(path: string, signal: AbortSignal): Promise<T> {
-  return requestAPI<T>(path, signal, 'GET')
+  return (await requestAPI(path, signal, 'GET')).json() as Promise<T>
 }
 
 export async function postAPI<T>(path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
-	return requestAPI<T>(path, undefined, 'POST', body, idempotencyKey)
+  return (await requestAPI(path, undefined, 'POST', body, idempotencyKey)).json() as Promise<T>
 }
 
-async function requestAPI<T>(path: string, signal: AbortSignal | undefined, method: 'GET' | 'POST', body?: unknown, idempotencyKey?: string): Promise<T> {
+export async function updateAPI(path: string, method: 'PUT' | 'DELETE', body?: unknown): Promise<void> {
+  await requestAPI(path, undefined, method, body)
+}
+
+async function requestAPI(path: string, signal: AbortSignal | undefined, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown, idempotencyKey?: string): Promise<Response> {
   const token = await accessToken()
   if (!token) throw new APIError(401)
   signal?.throwIfAborted()
@@ -47,5 +51,5 @@ async function requestAPI<T>(path: string, signal: AbortSignal | undefined, meth
     }
     throw new APIError(response.status, code)
   }
-  return response.json() as Promise<T>
+  return response
 }

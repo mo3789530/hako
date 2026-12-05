@@ -64,7 +64,8 @@ func createWorkloadArtifactAccessTicket(pool transaction.Beginner, resolveKey Re
 			!workloadArtifactAccessID.MatchString(artifactID) || c.Request().Body != nil && c.Request().ContentLength != 0 {
 			return invalidWorkloadArtifactAccess(c)
 		}
-		stored, artifact, err := lookupVisibleWorkloadArtifact(c.Request().Context(), pool, user.ID, tenantID, runID, artifactID)
+		enforce := repositoryAuthorizationEnabled(c)
+		stored, artifact, err := lookupVisibleWorkloadArtifact(c.Request().Context(), pool, user.ID, tenantID, runID, artifactID, enforce)
 		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, workloads.ErrNotFound) {
 			return c.JSON(http.StatusNotFound, errorResponse{Error: errorBody{Code: "not_found", Message: "Workload artifact not found"}})
 		}
@@ -90,7 +91,7 @@ func createWorkloadArtifactAccessTicket(pool transaction.Beginner, resolveKey Re
 		if err != nil {
 			return databaseUnavailable(c)
 		}
-		if err := recordWorkloadArtifactAccess(c.Request().Context(), pool, user.ID, claims, now); err != nil {
+		if err := recordWorkloadArtifactAccess(c.Request().Context(), pool, user.ID, claims, now, enforce); err != nil {
 			if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, workloads.ErrNotFound) {
 				return c.JSON(http.StatusNotFound, errorResponse{Error: errorBody{Code: "not_found", Message: "Workload artifact not found"}})
 			}
@@ -119,7 +120,7 @@ func workloadArtifactGatewayURL(origin, artifactID string) (string, error) {
 }
 
 func lookupVisibleWorkloadArtifact(ctx context.Context, pool transaction.Beginner, userID domain.UserID, tenantID domain.TenantID,
-	runID domain.WorkloadRunID, artifactID string) (domain.WorkloadRun, domain.WorkloadArtifact, error) {
+	runID domain.WorkloadRunID, artifactID string, enforce bool) (domain.WorkloadRun, domain.WorkloadArtifact, error) {
 	type result struct {
 		run      domain.WorkloadRun
 		artifact domain.WorkloadArtifact
@@ -136,6 +137,9 @@ func lookupVisibleWorkloadArtifact(ctx context.Context, pool transaction.Beginne
 		if membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin && run.RequestedBy != userID {
 			return result{}, workloads.ErrNotFound
 		}
+		if err := checkWorkloadRepository(ctx, tx, membership, run, authz.RepositoryRead, enforce); err != nil {
+			return result{}, err
+		}
 		artifacts, err := workloads.ListArtifacts(ctx, tx, tenantID, runID)
 		if err != nil {
 			return result{}, err
@@ -151,7 +155,7 @@ func lookupVisibleWorkloadArtifact(ctx context.Context, pool transaction.Beginne
 }
 
 func recordWorkloadArtifactAccess(ctx context.Context, pool transaction.Beginner, userID domain.UserID,
-	claims workloadartifactaccess.Claims, now time.Time) error {
+	claims workloadartifactaccess.Claims, now time.Time, enforce bool) error {
 	_, err := transaction.Within(ctx, pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
 		membership, err := authz.RequireTenantMembership(ctx, tx, userID, domain.TenantID(claims.TenantID))
 		if err != nil {
@@ -163,6 +167,9 @@ func recordWorkloadArtifactAccess(ctx context.Context, pool transaction.Beginner
 		}
 		if membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin && run.RequestedBy != userID {
 			return struct{}{}, workloads.ErrNotFound
+		}
+		if err := checkWorkloadRepository(ctx, tx, membership, run, authz.RepositoryRead, enforce); err != nil {
+			return struct{}{}, err
 		}
 		artifacts, err := workloads.ListArtifacts(ctx, tx, run.TenantID, run.ID)
 		if err != nil {
@@ -212,7 +219,7 @@ func invalidWorkloadArtifactAccess(c *echo.Context) error {
 
 // resolveResourcePlaneWorkloadArtifact returns storage metadata only to the
 // Resource Plane whose HMAC identity matches the ticket's immutable Plane.
-func resolveResourcePlaneWorkloadArtifact(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver) echo.HandlerFunc {
+func resolveResourcePlaneWorkloadArtifact(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver, enforce bool) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
 		planeID := domain.ResourcePlaneID(c.Param("resource_plane_id"))
@@ -268,7 +275,7 @@ func resolveResourcePlaneWorkloadArtifact(pool transaction.Beginner, resolveKey 
 			return echo.NewHTTPError(http.StatusUnauthorized, "invalid Resource Plane credentials")
 		}
 		run, artifact, err := lookupVisibleWorkloadArtifact(c.Request().Context(), pool, domain.UserID(request.Claims.UserID),
-			domain.TenantID(request.Claims.TenantID), domain.WorkloadRunID(request.Claims.WorkloadRunID), request.Claims.ArtifactID)
+			domain.TenantID(request.Claims.TenantID), domain.WorkloadRunID(request.Claims.WorkloadRunID), request.Claims.ArtifactID, enforce)
 		if err != nil || run.ResourcePlaneID != planeID || !isS3WorkloadArtifact(artifact.StorageRef) {
 			return echo.NewHTTPError(http.StatusNotFound, "Workload artifact not found")
 		}

@@ -30,7 +30,7 @@ export interface paths {
         };
         /**
          * List active and pending Tenant GitHub App installation claims
-         * @description Requires Tenant Owner or Admin membership.
+         * @description Tenant Owner and Admin see all records. Members see records within their grants when repository authorization is enabled.
          */
         get: operations["listGitHubInstallations"];
         put?: never;
@@ -50,7 +50,7 @@ export interface paths {
         };
         /**
          * List registered repositories for an Installation
-         * @description Requires Tenant Owner or Admin membership.
+         * @description Tenant Owner and Admin see all records. Members see records within their grants when repository authorization is enabled.
          */
         get: operations["listGitHubInstallationRepositories"];
         put?: never;
@@ -70,7 +70,7 @@ export interface paths {
         };
         /**
          * Report runnable Coding Agent combinations for an opted-in repository
-         * @description Requires Tenant Owner or Admin membership. Only currently executable combinations are returned; a disabled response includes no runnable combinations.
+         * @description Requires Tenant Owner/Admin or a repository Operator grant when repository authorization is enabled. Only currently executable combinations are returned.
          */
         get: operations["getCodingAgentCapabilities"];
         put?: never;
@@ -92,7 +92,7 @@ export interface paths {
         put?: never;
         /**
          * Create an Agent Run from an authorized Web Console task
-         * @description Requires Tenant Owner or Admin membership, an enabled Factory Repository and native Agent model credential, and the default-off Agent Run feature gate. Only the currently supported AgentCore/Hako/Direct combination is accepted.
+         * @description Requires Tenant Owner/Admin or a repository Operator grant when repository authorization is enabled, an enabled Factory Repository and native Agent model credential, and the Agent Run feature gate. Only the AgentCore/Hako/Direct combination is accepted.
          */
         post: operations["createCodingAgentRun"];
         delete?: never;
@@ -172,10 +172,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant_id}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List teams
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        get: operations["listRepositoryTeams"];
+        put?: never;
+        /**
+         * Create a team
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        post: operations["createRepositoryTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/teams/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename a team
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        put: operations["renameRepositoryTeam"];
+        post?: never;
+        /**
+         * Delete a team and its grants
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        delete: operations["deleteRepositoryTeam"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/teams/{team_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List current team members
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        get: operations["listRepositoryTeamMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/teams/{team_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+                user_id: components["parameters"]["TeamUserId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add a current tenant member to a team
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        put: operations["addRepositoryTeamMember"];
+        post?: never;
+        /**
+         * Remove a team member
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        delete: operations["removeRepositoryTeamMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/teams/{team_id}/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List current team grants
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        get: operations["listRepositoryTeamGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/teams/{team_id}/repositories/{installation_id}/{repository_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+                installation_id: components["parameters"]["TeamInstallationId"];
+                repository_id: components["parameters"]["TeamRepositoryId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a repository grant
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        put: operations["setRepositoryTeamGrant"];
+        post?: never;
+        /**
+         * Remove a repository grant
+         * @description Requires Tenant Owner or Admin membership and enabled GitHub App management.
+         */
+        delete: operations["removeRepositoryTeamGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RepositoryTeamName: {
+            name: string;
+        };
+        RepositoryTeam: {
+            id: string;
+            name: string;
+        };
+        /** @enum {string} */
+        RepositoryTeamRole: "viewer" | "operator";
+        RepositoryTeamGrantInput: {
+            role: components["schemas"]["RepositoryTeamRole"];
+        };
+        RepositoryTeamGrant: {
+            /** Format: int64 */
+            installation_id: number;
+            /** Format: int64 */
+            repository_id: number;
+            role: components["schemas"]["RepositoryTeamRole"];
+        };
+        RepositoryTeamList: {
+            items: components["schemas"]["RepositoryTeam"][];
+        };
+        RepositoryTeamMemberList: {
+            items: string[];
+        };
+        RepositoryTeamGrantList: {
+            items: components["schemas"]["RepositoryTeamGrant"][];
+        };
         /** @enum {string} */
         TenantRole: "owner" | "admin" | "member";
         TenantSummary: {
@@ -184,6 +368,7 @@ export interface components {
             role: components["schemas"]["TenantRole"];
         };
         TenantList: {
+            team_management_enabled?: boolean;
             items: components["schemas"]["TenantSummary"][];
             limit: number;
             offset: number;
@@ -390,6 +575,10 @@ export interface components {
         };
     };
     parameters: {
+        TeamId: string;
+        TeamUserId: string;
+        TeamInstallationId: number;
+        TeamRepositoryId: number;
         TenantId: string;
         RunId: string;
         Limit: number;
@@ -673,6 +862,294 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    listRepositoryTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryTeamList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    createRepositoryTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepositoryTeamName"];
+            };
+        };
+        responses: {
+            /** @description Request completed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryTeam"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Team name is already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["ServerError"];
+        };
+    };
+    renameRepositoryTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepositoryTeamName"];
+            };
+        };
+        responses: {
+            /** @description Request completed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Team name is already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["ServerError"];
+        };
+    };
+    deleteRepositoryTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request completed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    listRepositoryTeamMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryTeamMemberList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    addRepositoryTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+                user_id: components["parameters"]["TeamUserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request completed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    removeRepositoryTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+                user_id: components["parameters"]["TeamUserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request completed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    listRepositoryTeamGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryTeamGrantList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    setRepositoryTeamGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+                installation_id: components["parameters"]["TeamInstallationId"];
+                repository_id: components["parameters"]["TeamRepositoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepositoryTeamGrantInput"];
+            };
+        };
+        responses: {
+            /** @description Request completed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    removeRepositoryTeamGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                team_id: components["parameters"]["TeamId"];
+                installation_id: components["parameters"]["TeamInstallationId"];
+                repository_id: components["parameters"]["TeamRepositoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request completed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["ServerError"];
         };
     };

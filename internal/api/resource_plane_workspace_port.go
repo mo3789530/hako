@@ -34,7 +34,7 @@ type workspacePortAuthorizationRequest struct {
 // authorizeResourcePlaneWorkspacePort is the trusted-state half of Gateway
 // port forwarding. It only authorizes a TCP port declared by a healthy,
 // current-generation Service on a running Workspace.
-func authorizeResourcePlaneWorkspacePort(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver) echo.HandlerFunc {
+func authorizeResourcePlaneWorkspacePort(pool transaction.Beginner, resolveKey ResourcePlaneWorkspaceSessionKeyResolver, enforce bool) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "no-store")
 		planeID := domain.ResourcePlaneID(c.Param("resource_plane_id"))
@@ -99,6 +99,12 @@ func authorizeResourcePlaneWorkspacePort(pool transaction.Beginner, resolveKey R
 				userID != input.Claims.UserID || tenantID != input.Claims.TenantID || workspaceID != input.Claims.WorkspaceID || storedPlaneID != planeID ||
 				!equalSessionPermissions(storedPermissions, input.Claims.Permissions) || expiresAt.Unix() != input.Claims.ExpiresAt || !expiresAt.After(now) {
 				return false, nil
+			}
+			if enforce {
+				allowed, err := authorizeWorkspaceSessionRepository(ctx, tx, tenantID, workspaceID, userID)
+				if err != nil || !allowed {
+					return false, err
+				}
 			}
 			var desiredState, observedState string
 			err = tx.QueryRow(ctx, `SELECT s.desired_state, s.observed_state FROM workspace_status s

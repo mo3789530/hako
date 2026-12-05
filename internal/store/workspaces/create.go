@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/mo3789530/hako/internal/authz"
 	"github.com/mo3789530/hako/internal/domain"
 	"github.com/mo3789530/hako/internal/idempotency"
 	"github.com/mo3789530/hako/internal/idgen"
@@ -33,14 +34,15 @@ const maxCreateRaceRetries = 5
 const MaxWorkspacesPerTenant = int(quotas.MaxWorkspaces)
 
 type CreateInput struct {
-	TenantID             domain.TenantID
-	OwnerID              domain.UserID
-	Name                 string
-	Repository           string
-	RuntimeClass         string
-	Image                string
-	Region               string
-	RequiredCapabilities []string
+	EnforceRepositoryAccess bool
+	TenantID                domain.TenantID
+	OwnerID                 domain.UserID
+	Name                    string
+	Repository              string
+	RuntimeClass            string
+	Image                   string
+	Region                  string
+	RequiredCapabilities    []string
 	// ResourcePlaneID optionally pins placement for internal/bootstrap callers.
 	// API requests leave it empty so the scheduler chooses an eligible plane.
 	ResourcePlaneID domain.ResourcePlaneID
@@ -145,6 +147,13 @@ func Create(ctx context.Context, pool transaction.Beginner, input CreateInput, p
 	}
 	for raceAttempt := 0; raceAttempt <= maxCreateRaceRetries; raceAttempt++ {
 		result, err := transaction.Within(ctx, pool, policy, func(ctx context.Context, tx pgx.Tx) (CreateResult, error) {
+			loadExisting := func(operation domain.Operation) (CreateResult, error) {
+				result, err := loadCreateResult(ctx, tx, operation)
+				if err == nil && input.EnforceRepositoryAccess {
+					err = CheckRepositoryAction(ctx, tx, input.OwnerID, result.Workspace, authz.RepositoryRun)
+				}
+				return result, err
+			}
 			existing, found, err := operations.GetByIdempotencyKey(ctx, tx, input.TenantID, input.IdempotencyKey)
 			if err != nil {
 				return CreateResult{}, err
@@ -153,7 +162,7 @@ func Create(ctx context.Context, pool transaction.Beginner, input CreateInput, p
 				if err := operations.VerifyRequest(existing, domain.OperationEnsureRunning, request); err != nil {
 					return CreateResult{}, err
 				}
-				return loadCreateResult(ctx, tx, existing)
+				return loadExisting(existing)
 			}
 			var installationID, repositoryID int64
 			var ownerLogin, registeredRepositoryName, defaultBranch string
@@ -173,6 +182,12 @@ func Create(ctx context.Context, pool transaction.Beginner, input CreateInput, p
 				}
 				if err != nil {
 					return CreateResult{}, fmt.Errorf("resolve Tenant GitHub repository: %w", err)
+				}
+				if input.EnforceRepositoryAccess {
+					key := authz.RepositoryKey{TenantID: input.TenantID, InstallationID: installationID, RepositoryID: repositoryID}
+					if err := authz.RequireRepositoryAction(ctx, tx, input.OwnerID, key, authz.RepositoryRun); err != nil {
+						return CreateResult{}, err
+					}
 				}
 			}
 			placementPolicy := scheduler.Policy{
@@ -218,7 +233,7 @@ func Create(ctx context.Context, pool transaction.Beginner, input CreateInput, p
 					if err := operations.VerifyRequest(existing, domain.OperationEnsureRunning, request); err != nil {
 						return CreateResult{}, err
 					}
-					return loadCreateResult(ctx, tx, existing)
+					return loadExisting(existing)
 				}
 				var conflictingWorkspaceID domain.WorkspaceID
 				lookupErr = tx.QueryRow(ctx, `SELECT id FROM workspaces WHERE tenant_id = $1 AND name = $2`, input.TenantID, workspace.Name).Scan(&conflictingWorkspaceID)

@@ -73,9 +73,13 @@ func verifySoftwareCatalogDeployPolicy(pool transaction.Beginner, verifier inter
 				return binding{}, err
 			}
 			repository, repositoryID, installationID, policy, err := storecatalog.ReadDeployPolicyBinding(ctx, tx, string(tenantID), serviceID)
+			if err == nil && repositoryAuthorizationEnabled(c) {
+				key := authz.RepositoryKey{TenantID: tenantID, InstallationID: installationID, RepositoryID: repositoryID}
+				err = authz.RequireRepositoryAction(ctx, tx, user.ID, key, authz.RepositoryRead)
+			}
 			return binding{repository: repository, repositoryID: repositoryID, installationID: installationID, policy: policy}, err
 		})
-		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, storecatalog.ErrServiceNotFound) {
+		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, authz.ErrRepositoryAccessDenied) || errors.Is(err, storecatalog.ErrServiceNotFound) {
 			return tenantNotFound(c)
 		}
 		if err != nil {
@@ -119,10 +123,18 @@ func getSoftwareCatalogDeployPolicy(pool transaction.Beginner) echo.HandlerFunc 
 			if _, err := authz.RequireTenantMembership(ctx, tx, user.ID, tenantID); err != nil {
 				return softwareCatalogDeployPolicyResult{}, err
 			}
+			if repositoryAuthorizationEnabled(c) {
+				_, repositoryID, installationID, policy, err := storecatalog.ReadDeployPolicyBinding(ctx, tx, string(tenantID), serviceID)
+				if err == nil {
+					key := authz.RepositoryKey{TenantID: tenantID, InstallationID: installationID, RepositoryID: repositoryID}
+					err = authz.RequireRepositoryAction(ctx, tx, user.ID, key, authz.RepositoryRead)
+				}
+				return softwareCatalogDeployPolicyResult{ServiceID: serviceID, Policy: policy, ExecutionEnabled: false}, err
+			}
 			policy, err := storecatalog.ReadDeployPolicy(ctx, tx, string(tenantID), serviceID)
 			return softwareCatalogDeployPolicyResult{ServiceID: serviceID, Policy: policy, ExecutionEnabled: false}, err
 		})
-		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, storecatalog.ErrServiceNotFound) {
+		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, authz.ErrRepositoryAccessDenied) || errors.Is(err, storecatalog.ErrServiceNotFound) {
 			return tenantNotFound(c)
 		}
 		if err != nil {

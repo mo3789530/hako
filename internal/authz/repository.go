@@ -40,6 +40,26 @@ const (
 	RepositoryManage RepositoryAction = "manage"
 )
 
+// RepositoryGrantsSQL returns current direct and team grants for the tenant
+// and user supplied as $1 and $2. Callers check tenant roles and use the
+// returned installation and repository IDs together.
+const RepositoryGrantsSQL = `
+WITH current_grant AS (
+	SELECT tenant_id, installation_id, github_repository_id, user_id, role, membership_joined_at, installation_bound_at
+	FROM tenant_repository_members WHERE tenant_id=$1 AND user_id=$2
+	UNION ALL
+	SELECT g.tenant_id, g.installation_id, g.github_repository_id, m.user_id, g.role, m.membership_joined_at, g.installation_bound_at
+	FROM tenant_repository_team_grants g
+	JOIN tenant_team_members m ON m.tenant_id=g.tenant_id AND m.team_id=g.team_id
+	WHERE g.tenant_id=$1 AND m.user_id=$2
+)
+SELECT g.installation_id, g.github_repository_id, g.role FROM current_grant g
+JOIN tenant_members m ON m.tenant_id=g.tenant_id AND m.user_id=g.user_id AND m.joined_at=g.membership_joined_at
+JOIN tenant_github_repositories r ON r.tenant_id=g.tenant_id AND r.installation_id=g.installation_id AND r.github_repository_id=g.github_repository_id
+JOIN github_app_installation_bindings b ON b.tenant_id=g.tenant_id AND b.installation_id=g.installation_id
+JOIN tenant_github_installations i ON i.tenant_id=g.tenant_id AND i.installation_id=g.installation_id
+WHERE b.bound_at=g.installation_bound_at AND i.status='active' AND i.suspended_at IS NULL`
+
 // ActiveRepositoryBinding returns the binding timestamp used to invalidate grants
 // if an installation is rebound. Use the same transaction for subsequent access.
 func ActiveRepositoryBinding(ctx context.Context, tx pgx.Tx, key RepositoryKey) (time.Time, error) {
@@ -68,18 +88,15 @@ func RequireRepositoryAction(ctx context.Context, tx pgx.Tx, userID domain.UserI
 	if err != nil {
 		return err
 	}
-	boundAt, err := ActiveRepositoryBinding(ctx, tx, key)
-	if err != nil {
+	if member.Role == domain.TenantRoleOwner || member.Role == domain.TenantRoleAdmin {
+		_, err := ActiveRepositoryBinding(ctx, tx, key)
 		return err
 	}
-	if member.Role == domain.TenantRoleOwner || member.Role == domain.TenantRoleAdmin {
-		return nil
-	}
 	var role RepositoryRole
-	err = tx.QueryRow(ctx, `SELECT role FROM tenant_repository_members
-		WHERE tenant_id=$1 AND installation_id=$2 AND github_repository_id=$3 AND user_id=$4
-		AND membership_joined_at=$5 AND installation_bound_at=$6`,
-		key.TenantID, key.InstallationID, key.RepositoryID, userID, member.JoinedAt, boundAt).Scan(&role)
+	err = tx.QueryRow(ctx, `SELECT role FROM (`+RepositoryGrantsSQL+`) grants
+		WHERE installation_id=$3 AND github_repository_id=$4
+		ORDER BY CASE role WHEN 'operator' THEN 0 ELSE 1 END LIMIT 1`,
+		key.TenantID, userID, key.InstallationID, key.RepositoryID).Scan(&role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrRepositoryAccessDenied
 	}

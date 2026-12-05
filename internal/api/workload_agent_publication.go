@@ -64,6 +64,9 @@ func getWorkloadAgentPublication(pool transaction.Beginner) echo.HandlerFunc {
 				(membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin && run.RequestedBy != user.ID) {
 				return WorkloadAgentPublicationStatus{}, workloads.ErrNotFound
 			}
+			if err := requireWorkloadRepository(c, tx, membership, run, authz.RepositoryRead); err != nil {
+				return WorkloadAgentPublicationStatus{}, err
+			}
 			publication, err := workloads.GetLatestAgentProposalPublication(ctx, tx, tenantID, runID)
 			if err != nil {
 				return WorkloadAgentPublicationStatus{}, err
@@ -118,6 +121,9 @@ func publishWorkloadAgentProposal(pool transaction.Beginner, submitter AgentProp
 				(membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin && run.RequestedBy != user.ID) {
 				return publicationPreflight{}, workloads.ErrNotFound
 			}
+			if err := requireWorkloadRepository(c, tx, membership, run, authz.RepositoryRun); err != nil {
+				return publicationPreflight{}, err
+			}
 			var latest string
 			err = tx.QueryRow(ctx, `SELECT id FROM workload_run_attempts WHERE tenant_id=$1 AND workload_run_id=$2
 				ORDER BY generation DESC LIMIT 1`, tenantID, runID).Scan(&latest)
@@ -162,6 +168,9 @@ func publishWorkloadAgentProposal(pool transaction.Beginner, submitter AgentProp
 			}
 			if errors.Is(err, workloads.ErrAgentProposalVerifierNotRetryable) {
 				return c.JSON(http.StatusConflict, errorResponse{Error: errorBody{Code: "verification_not_ready", Message: "Agent proposal verification is not ready for publication"}})
+			}
+			if errors.Is(err, authz.ErrRepositoryActionDenied) {
+				return repositoryActionForbidden(c)
 			}
 			return databaseUnavailable(c)
 		}

@@ -1,8 +1,8 @@
 # API repository authorization
 
-Status: implementation started. Grant storage, repository action checks and grant administration are available in this branch. Existing resource routes retain their current Tenant RBAC until the enforcement rollout. This design covers Control Plane API authorization independently of AgentCore and runtime isolation.
+Status: this branch implements direct and team grants, administration, and optional enforcement on repository-backed Control Plane routes. Enforcement defaults to disabled for existing installations. See the [team task and rollout notes](../tasks/repository-team-access.md) for the current route inventory and remaining staging acceptance.
 
-## Current behavior
+## Behavior with enforcement disabled
 
 The [Tenant RBAC policy](tenant-identity-and-rbac.md) resolves a verified Cognito identity to a Hako user and checks Tenant membership. Repository registration binds a GitHub installation and repository to a Tenant. Workload Run creation checks that binding. Preview session issuance checks Tenant membership and the requested Preview allocation. Neither check determines whether the user has access to that specific repository. Workload Run reads use Tenant role or requester ownership.
 
