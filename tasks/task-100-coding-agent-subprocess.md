@@ -14,11 +14,26 @@
    次の実装単位:
    - [x] 8.1 Go/Python双方にAgentCore Subprocess protocol v2を追加。start/resume request、approve/reject revision、previous-attempt Checkpoint manifest/archive、attempt-bound waiting/completed/failed Snapshot responseをstrict validationし、archive 8 MiB・snapshot 1 MiB・response 12 MiBで上限設定。Checkpoint manifestをschema v2へ上げ、commitとsource digestの両方へCheckpointを固定。Direct proposal v1は変更せず維持。共通JSON fixtureのGo/Python受け入れ、digest・Attempt・generation・approval validation testsを追加。
    - [x] 8.2 AgentCore Runtime内でSpec Kit workflowをstart/resumeし、paused/completed状態と復元用archiveを返す。resume入力はHakoで承認済みのdecisionに限る。HTTP Runtimeに固定Adapter設定を追加し、start時に検証済みsourceを新Workspaceへmaterialize、resume時にdigest/manifest検証済みCheckpointを新Workspaceへ復元する。paused状態はattempt-bound SnapshotとCheckpoint archiveをprotocol v2で返し、terminal状態はarchiveを返さない。Fake Runnerでstart→waiting_approval→別Workspaceへの復元→Hako decisionによるresume→completedを検証。未設定時は拒否し、設定はdefault-off。Python 100 tests passed（2 opt-in skipped）、ruff/mypy passed。
-   - [in progress] protocol v2のpaused resultをCheckpoint/Snapshot Storeへ保存し、archiveを含まない`SubprocessHandoff`（attempt pins、manifest、snapshot、immutable refs）を作る`PersistPausedSubprocessResult`を追加。SnapshotにSpec Kitの`workflow_run_id`も永続化し、Web projectionには漏らさない。Control Plane側の`AdoptHandoff`はSnapshotをStoreから読み直し、CheckpointをStore経由で復元してdigest/identityを検証した後、revision/attempt/lease-fenced DSQL adoptionへ渡す。HMACで保護したControl Plane handoff endpointとResource Plane publisher clientも追加し、構造チェック、参照整合性、署名、stale Run拒否を実装。今回、Workerにprotocol v2を接続し、pause時はimmutable object保存後に小さなrefのみをResource Plane journalへ記録してからhandoff送信するようにした。送信結果が曖昧な場合はrefから再送し、Control Planeは既に同じrefをadopt済みなら冪等に受理する。adoption確認後だけRuntimeを停止し、通常のWorkload結果は重複publishしない。race/unit testsと`go test ./...`が通過。AgentCore LambdaのS3/Secret/Control Plane設定とAPI handlerのStorage/HMAC本番設定、およびAWS受入は残るため未完了。
-   - [in progress] `workflow_run_id`をimmutable snapshotに保持し、Control Plane Brokerから得たapproval/checkpoint metadataを新Attemptのresume requestへ結び付ける`BuildSubprocessResumeRequest`と`SubprocessResumeBroker`境界、DSQL上のRun状態・採用済み参照・decisionを照合する`DSQLSubprocessResumeBroker`を追加。CheckpointStore manifest readerとWorkerのresume broker interfaceも接続し、generation 2以降はbroker materialを検証できなければRuntimeを呼ばず失敗させる。今回、HMAC署名付きResource Plane resume lookup endpointとHTTPSクライアントを実装し、API routeはhandoffと同じ専用key・Checkpoint/Snapshot store設定がある場合だけ登録される。クライアント署名・strict response decode・HTTPS強制・route gatingをテスト。残りはAgentCore Lambda/IaCとControl Plane本番構成へのS3/Secret/endpoint設定、およびPostgreSQLを含む接続統合テスト。PostgreSQL integration testはビルド済みだが`HAKO_TEST_DATABASE_URL`未設定で未実行。
-   - [ ] 8.5 実AgentCore/IAM/実行隔離のstaging受け入れを実施する（AWS環境が必要）。
+   - [x locally] protocol v2のpaused resultをCheckpoint/Snapshot Storeへ保存し、archiveを含まない`SubprocessHandoff`（attempt pins、manifest、snapshot、immutable refs）を作る`PersistPausedSubprocessResult`を追加。SnapshotにSpec Kitの`workflow_run_id`も永続化し、Web projectionには漏らさない。Control Plane側の`AdoptHandoff`はSnapshotをStoreから読み直し、CheckpointをStore経由で復元してdigest/identityを検証した後、revision/attempt/lease-fenced DSQL adoptionへ渡す。HMACで保護したControl Plane handoff endpointとResource Plane publisher clientも追加し、構造チェック、参照整合性、署名、stale Run拒否を実装。Workerはpause時にimmutable object保存後、小さなrefだけをjournalへ記録してからhandoffを送る。曖昧な応答はrefから再送し、adopt済みの同一refは冪等に受理する。adoption確認後にRuntimeを停止し、通常のWorkload結果を重複publishしない。Worker/APIの環境変数からS3 Storeと専用Secretを接続し、Terraformに専用IAM、環境変数、署名付きAPIルートを追加。race/unit testsと`go test ./...`を通過。AWS実行受け入れは8.5。
+   - [x locally] `workflow_run_id`をimmutable snapshotに保持し、Control Plane Brokerから得たapproval/checkpoint metadataを新Attemptのresume requestへ結び付ける`BuildSubprocessResumeRequest`と`SubprocessResumeBroker`境界、DSQL上のRun状態・採用済み参照・decisionを照合する`DSQLSubprocessResumeBroker`を追加。CheckpointStore manifest readerとWorkerのresume broker interfaceを接続し、generation 2以降はbroker materialを検証できなければRuntimeを呼ばず失敗させる。HMAC署名付きResource Plane resume endpointとHTTPS client、S3/Secret設定、Terraform経路を実装。ローカル PostgreSQL で最新Attempt ID・世代・Resource Plane・トークン、decision、保存参照を検証し、broker統合テストを通過。
+   - [blocked] 8.5 実AgentCore/IAM/実行隔離のstaging受け入れ。接続先と検証用のAWS認証情報が必要。
 
    8.1–8.4はfake Runtime・local PostgreSQLで実装/検証可能。現在のInvocationはDirect proposal専用なのでSpec Kit capabilityはdefault-offを維持する。
 9. [partial] CheckpointStoreの再起動後復元で`.specify/workflows/runs/<run_id>/state.json`を保持するGoテストと、Python Runtime向けの決定的なtar.zst生成・digest検証付き安全復元を追加。`.specify`を含む隠しファイルとexecutable bitを保持し、`.git`/一時ファイルを除外、symlink・special file・path traversal・件数/bytes超過を拒否する。Specify CLI 1.4.5のpaused Workflowを別Workspaceディレクトリへ複製してresumeするPoCも通過（2026-11-29）。Archive utilityの単体テスト4件が通過。Worker invocationへの接続、AgentCore→別Runtime間の実handoff、再開後のfenced snapshot adoptionは未接続。
 10. [partial / blocked] Issue command の Direct/Spec Kit 選択は実装済み。Task 101 から利用する Owner/Admin 向け Direct Run 作成 endpoint と Web 起点 task 保存・認可・冪等性を実装した（2026-11-29）。Spec Kit承認Decision APIはsnapshot revision検証、冪等記録、標準Scheduler Outbox登録まで実装したが、Runtime resumeは項目8に残る。GitHub Actions reusable Action は未実装。この repository に既存 reusable Action や GitHub OIDC を Hako Run 作成権限へ結び付ける認証契約がなく、安全な認証方式を定義する必要がある。
 11. [x locally] Task 101 の `frontend/` に Runtime・Coding Agent・Subprocess の選択 UI と Spec Kit 工程のプレビューを実装。既存 Workload 一覧・詳細・Kanban と統合。FE-06でサーバーが許可したDirect構成のRun作成まで接続。FE-07でSubprocess進捗読み取りとOwner/Admin承認・却下UI/APIにも接続済み。Spec Kit実Workflowの状態生成とCheckpointを使った再開は項目8〜10のRuntime handoffに残る。
+
+### Subprocess の起動設定
+
+Worker と API は同じ S3 バケット、プレフィックス、KMS キーを設定する。
+Worker は `HAKO_AGENTCORE_SUBPROCESS_BUCKET`、`HAKO_AGENTCORE_SUBPROCESS_PREFIX`、
+`HAKO_AGENTCORE_SUBPROCESS_KMS_KEY_ID` を読み、API は同名の `HAKO_SUBPROCESS_*` 設定を読む。
+Worker の `HAKO_AGENTCORE_SUBPROCESS_URL` は Control Plane の HTTPS オリジン。
+Worker の `HAKO_AGENTCORE_SUBPROCESS_SECRET_ARN` は、API の
+`HAKO_RESOURCE_PLANE_SUBPROCESS_SECRET_ARNS` で当該 Resource Plane に割り当てた
+Secret と同じ鍵を参照する。設定を省略すると既定で無効となる。
+
+Terraform では Control Plane の `subprocess_storage` と Resource Plane の
+`agentcore_worker_deployment.subprocess` を設定する。モジュールの構成検証と
+モックテストは通過済み。ステージングではバケットと必要な KMS キーのポリシー、
+署名付きルートへの到達、チェックポイント応答サイズを含む再開の動作を確認する。

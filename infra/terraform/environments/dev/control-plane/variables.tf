@@ -471,3 +471,22 @@ variable "cognito_cli_callback_urls" {
   type        = list(string)
   default     = ["http://127.0.0.1:53682/callback"]
 }
+
+variable "subprocess_storage" {
+  description = "Optional shared Subprocess storage and per-Resource Plane signing credentials."
+  type = object({
+    bucket_arn  = string
+    prefix      = string
+    secret_arns = map(string)
+    kms_key_arn = optional(string, "")
+  })
+  default = null
+  validation {
+    condition = var.subprocess_storage == null ? true : (
+      can(regex("^arn:(aws|aws-us-gov|aws-cn):s3:::[a-z0-9][a-z0-9.-]+$", var.subprocess_storage.bucket_arn)) &&
+      can(regex("^[A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z0-9]$", var.subprocess_storage.prefix)) &&
+      length(var.subprocess_storage.secret_arns) > 0
+    )
+    error_message = "Subprocess storage requires an S3 bucket ARN, a nonempty literal prefix and at least one signing Secret."
+  }
+}

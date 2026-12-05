@@ -1,6 +1,6 @@
 # Task 102 — Subprocess Status and Approval API
 
-Status: In progress. Parent: Task 100 items 7–10 and Task 101 FE-07.
+Status: Local implementation complete. Live Resource Plane deployment and Task 100 AgentCore acceptance remain blocked on AWS staging. Parent: Task 100 items 7–10 and Task 101 FE-07.
 Priority: P1. Snapshot contract, immutable stores, DSQL fenced adoption, and a
 read-only authenticated status endpoint are implemented. Runtime snapshot
 publication and approval/resume remain gated on the Task 100 Runtime producer
@@ -61,8 +61,8 @@ publishes a supported state snapshot.
    and adopted refs before loading immutable material, and the Worker accepts
    that broker contract for a new attempt. The HMAC-authenticated HTTPS resume
    lookup endpoint and client are implemented and covered by local tests. The
-   AgentCore Lambda/IaC and Control Plane deployment still lack the S3,
-   Secret, URL, and IAM wiring, so production remains default-off. AWS is needed
+   Worker and API can load S3 and Secret settings at startup. Terraform supplies optional routes, scoped IAM permissions, and settings.
+   Live deployment and acceptance are pending, so production remains default-off. AWS is needed
    for managed-runtime acceptance.
 4. [x] Implement `GET R/subprocess` with existing Run visibility, safe
    projection, `no-store`, and explicit unavailable behavior when no snapshot

@@ -943,6 +943,21 @@ resource "aws_iam_role_policy" "api_lambda" {
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
         Resource = sort(values(var.resource_plane_workspace_session_secret_arns))
+        }], var.subprocess_storage == null ? [] : [{
+        Sid      = "ReadSubprocessSigningSecrets"
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = values(var.subprocess_storage.secret_arns)
+        }, {
+        Sid      = "ReadSubprocessState"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = ["${var.subprocess_storage.bucket_arn}/${var.subprocess_storage.prefix}/*"]
+        }], try(var.subprocess_storage.kms_key_arn, "") == "" ? [] : [{
+        Sid      = "DecryptSubprocessState"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = var.subprocess_storage.kms_key_arn
     }])
   })
 }
@@ -1004,6 +1019,10 @@ resource "aws_lambda_function" "api" {
       HAKO_RESOURCE_PLANE_WORKLOAD_SPEC_SECRET_ARNS     = jsonencode(var.resource_plane_workload_spec_secret_arns)
       HAKO_RESOURCE_PLANE_ARTIFACT_CLEANUP_SECRET_ARNS  = jsonencode(var.resource_plane_artifact_cleanup_secret_arns)
       HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS      = jsonencode(var.resource_plane_artifact_gateway_origins)
+      HAKO_RESOURCE_PLANE_SUBPROCESS_SECRET_ARNS        = jsonencode(try(var.subprocess_storage.secret_arns, {}))
+      HAKO_SUBPROCESS_BUCKET                            = try(split(":::", var.subprocess_storage.bucket_arn)[1], "")
+      HAKO_SUBPROCESS_PREFIX                            = try(var.subprocess_storage.prefix, "")
+      HAKO_SUBPROCESS_KMS_KEY_ID                        = try(var.subprocess_storage.kms_key_arn, "")
       HAKO_RESOURCE_PLANE_WORKSPACE_SESSION_SECRET_ARNS = jsonencode(var.resource_plane_workspace_session_secret_arns)
       HAKO_TENANT_GITHUB_OAUTH_BROKER_URL               = var.enable_github_broker_service ? var.github_broker_private_url : ""
       HAKO_TENANT_GITHUB_OAUTH_CLIENT_CERT_SECRET_ARN   = var.enable_github_broker_service ? var.github_broker_api_client_cert_secret_arn : ""
@@ -1065,6 +1084,10 @@ resource "aws_lambda_function" "api_image" {
       HAKO_RESOURCE_PLANE_WORKLOAD_SPEC_SECRET_ARNS     = jsonencode(var.resource_plane_workload_spec_secret_arns)
       HAKO_RESOURCE_PLANE_ARTIFACT_CLEANUP_SECRET_ARNS  = jsonencode(var.resource_plane_artifact_cleanup_secret_arns)
       HAKO_RESOURCE_PLANE_ARTIFACT_GATEWAY_ORIGINS      = jsonencode(var.resource_plane_artifact_gateway_origins)
+      HAKO_RESOURCE_PLANE_SUBPROCESS_SECRET_ARNS        = jsonencode(try(var.subprocess_storage.secret_arns, {}))
+      HAKO_SUBPROCESS_BUCKET                            = try(split(":::", var.subprocess_storage.bucket_arn)[1], "")
+      HAKO_SUBPROCESS_PREFIX                            = try(var.subprocess_storage.prefix, "")
+      HAKO_SUBPROCESS_KMS_KEY_ID                        = try(var.subprocess_storage.kms_key_arn, "")
       HAKO_RESOURCE_PLANE_WORKSPACE_SESSION_SECRET_ARNS = jsonencode(var.resource_plane_workspace_session_secret_arns)
       HAKO_TENANT_GITHUB_OAUTH_BROKER_URL               = var.enable_github_broker_service ? var.github_broker_private_url : ""
       HAKO_TENANT_GITHUB_OAUTH_CLIENT_CERT_SECRET_ARN   = var.enable_github_broker_service ? var.github_broker_api_client_cert_secret_arn : ""
@@ -2012,4 +2035,13 @@ resource "aws_cognito_user_pool_client" "cli" {
   supported_identity_providers = [
     "COGNITO",
   ]
+}
+
+resource "aws_apigatewayv2_route" "resource_plane_subprocess" {
+  for_each = var.subprocess_storage == null ? toset([]) : toset(["handoffs", "resumes"])
+
+  api_id             = aws_apigatewayv2_api.control_plane.id
+  route_key          = "POST /v1/internal/resource-planes/{resource_plane_id}/workload-subprocess-${each.key}"
+  target             = "integrations/${aws_apigatewayv2_integration.api_lambda.id}"
+  authorization_type = "NONE"
 }

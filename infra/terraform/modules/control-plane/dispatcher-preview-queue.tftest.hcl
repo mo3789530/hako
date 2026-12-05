@@ -175,3 +175,38 @@ run "coding_agent_run_creation_requires_workload_run_creation" {
 
   expect_failures = [var.enable_coding_agent_run_creation]
 }
+
+run "subprocess_routes_and_storage_are_scoped" {
+  command = plan
+
+  variables {
+    aws_region           = "ap-northeast-1"
+    api_lambda_zip_path  = "variables.tf"
+    cognito_issuer_url   = "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_Example123"
+    cognito_user_pool_id = "ap-northeast-1_Example123"
+    subprocess_storage = {
+      bucket_arn = "arn:aws:s3:::hako-subprocess-test"
+      prefix     = "state/rp-test"
+      secret_arns = {
+        rp-test = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:hako/subprocess-test"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      aws_apigatewayv2_route.resource_plane_subprocess["handoffs"].authorization_type == "NONE" &&
+      aws_apigatewayv2_route.resource_plane_subprocess["resumes"].route_key == "POST /v1/internal/resource-planes/{resource_plane_id}/workload-subprocess-resumes"
+    )
+    error_message = "Subprocess handoff and resume requests must reach the API's HMAC authentication."
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.api_lambda.policy).Statement :
+      statement.Sid == "ReadSubprocessState" && statement.Action == ["s3:GetObject"] &&
+      statement.Resource == ["arn:aws:s3:::hako-subprocess-test/state/rp-test/*"]
+    ])
+    error_message = "The API may read Subprocess objects only under the configured prefix."
+  }
+}

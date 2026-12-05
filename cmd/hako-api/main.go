@@ -23,6 +23,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mo3789530/hako/internal/api"
@@ -36,6 +37,7 @@ import (
 	"github.com/mo3789530/hako/internal/store/githubregistry"
 	webhookinbox "github.com/mo3789530/hako/internal/store/githubwebhook"
 	"github.com/mo3789530/hako/internal/store/transaction"
+	"github.com/mo3789530/hako/internal/workloadagentcore"
 	"github.com/mo3789530/hako/internal/workspacesession"
 )
 
@@ -89,6 +91,9 @@ func main() {
 		log.Fatal("configure Resource Plane Workload specification credentials")
 	}
 	createConfig.ResourcePlaneWorkloadSpecKeyResolver = workloadSpecKeyResolver
+	if err := configureSubprocessStorage(ctx, &createConfig); err != nil {
+		log.Fatal("configure Resource Plane Subprocess storage and credentials")
+	}
 	artifactCleanupKeyResolver, err := resourcePlaneArtifactCleanupKeyResolverFromEnv(ctx)
 	if err != nil {
 		log.Fatal("configure Resource Plane Artifact cleanup credentials")
@@ -391,6 +396,55 @@ func resourcePlaneWorkloadSpecKeyResolverFromEnv(ctx context.Context) (api.Resou
 		}
 		return []byte(*output.SecretString), nil
 	}, nil
+}
+
+func configureSubprocessStorage(ctx context.Context, apiConfig *api.WorkspaceCreateConfig) error {
+	raw := strings.TrimSpace(os.Getenv("HAKO_RESOURCE_PLANE_SUBPROCESS_SECRET_ARNS"))
+	bucket := strings.TrimSpace(os.Getenv("HAKO_SUBPROCESS_BUCKET"))
+	prefix := strings.TrimSpace(os.Getenv("HAKO_SUBPROCESS_PREFIX"))
+	kmsKey := strings.TrimSpace(os.Getenv("HAKO_SUBPROCESS_KMS_KEY_ID"))
+	if (raw == "" || raw == "{}") && bucket == "" && prefix == "" && kmsKey == "" {
+		return nil
+	}
+	secretARNs, err := parseResourcePlaneSecretARNMap(raw)
+	if err != nil || len(secretARNs) == 0 || bucket == "" {
+		return errors.New("Subprocess storage requires a bucket and Resource Plane credentials")
+	}
+	awsConfig, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		return err
+	}
+	storage := s3.NewFromConfig(awsConfig)
+	checkpoints, err := workloadagentcore.NewS3CheckpointStore(storage, bucket, prefix, kmsKey)
+	if err != nil {
+		return err
+	}
+	snapshots, err := workloadagentcore.NewS3SubprocessSnapshotStore(storage, bucket, prefix, kmsKey)
+	if err != nil {
+		return err
+	}
+	secrets := secretsmanager.NewFromConfig(awsConfig)
+	apiConfig.SubprocessCheckpoints = checkpoints
+	apiConfig.SubprocessSnapshots = snapshots
+	apiConfig.ResourcePlaneSubprocessHandoffKeyResolver = func(ctx context.Context, planeID domain.ResourcePlaneID) ([]byte, error) {
+		arn, ok := secretARNs[string(planeID)]
+		if !ok {
+			return nil, errors.New("Subprocess Resource Plane credentials are unavailable")
+		}
+		output, err := secrets.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: &arn})
+		if err != nil || output == nil {
+			return nil, errors.New("Subprocess key is unavailable")
+		}
+		key := output.SecretBinary
+		if output.SecretString != nil {
+			key = []byte(*output.SecretString)
+		}
+		if len(key) < 32 || len(key) > 4096 {
+			return nil, errors.New("Subprocess key is unavailable")
+		}
+		return key, nil
+	}
+	return nil
 }
 
 func resourcePlaneArtifactCleanupKeyResolverFromEnv(ctx context.Context) (api.ResourcePlaneArtifactCleanupKeyResolver, error) {

@@ -78,6 +78,18 @@ func (b *DSQLSubprocessResumeBroker) ResolveApprovedSubprocessResume(ctx context
 			current.CheckpointGeneration != snapshot.Generation {
 			return approvedSubprocessRefs{}, ErrDSQLSubprocessResumeBroker
 		}
+		var active bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM workload_run_attempts a
+			WHERE a.tenant_id=$1 AND a.workload_run_id=$2 AND a.id=$3 AND a.generation=$4
+			AND a.resource_plane_id=$5 AND a.idempotency_token=$6 AND a.state IN ('accepted','running')
+			AND NOT EXISTS (SELECT 1 FROM workload_run_attempts newer
+				WHERE newer.tenant_id=a.tenant_id AND newer.workload_run_id=a.workload_run_id AND newer.generation>a.generation)
+		)`, current.TenantID, current.ID, base.Command.AttemptID, base.Command.Generation,
+			base.Command.ResourcePlaneID, base.Command.IdempotencyToken).Scan(&active)
+		if err != nil || !active {
+			return approvedSubprocessRefs{}, ErrDSQLSubprocessResumeBroker
+		}
 		var result approvedSubprocessRefs
 		err = tx.QueryRow(ctx, `SELECT decision,snapshot_revision FROM workload_subprocess_approval_decisions
 			WHERE tenant_id=$1 AND workload_run_id=$2 AND approval_id=$3`, refs.run.TenantID, refs.run.ID, snapshot.Approval.ID).
