@@ -63,6 +63,7 @@ type CheckpointManifest struct {
 	Generation    string            `json:"generation"`
 	Subprocess    SubprocessSpec    `json:"subprocess"`
 	CommitSHA     string            `json:"commit_sha"`
+	SourceSHA256  string            `json:"source_sha256"`
 	ArchiveSHA256 string            `json:"archive_sha256"`
 	ArchiveBytes  int64             `json:"archive_bytes"`
 	Artifacts     map[string]string `json:"artifacts,omitempty"`
@@ -79,9 +80,17 @@ type CheckpointStore interface {
 	Delete(context.Context, CheckpointRef) error
 }
 
+// CheckpointManifestReader reads the immutable manifest associated with a
+// checkpoint reference. Resume brokers use it to bind restored bytes to the
+// original source, commit, and subprocess configuration without copying that
+// execution state into DSQL.
+type CheckpointManifestReader interface {
+	ReadManifest(context.Context, CheckpointRef) (CheckpointManifest, error)
+}
+
 func (m CheckpointManifest) JSON() ([]byte, error) {
-	if m.SchemaVersion != 1 || m.TenantID == "" || m.RunID == "" || m.AttemptID == "" || m.Generation == "" ||
-		!checkpointCommitDigest.MatchString(m.CommitSHA) || !checkpointDigest.MatchString(m.ArchiveSHA256) ||
+	if m.SchemaVersion != 2 || m.TenantID == "" || m.RunID == "" || m.AttemptID == "" || m.Generation == "" ||
+		!checkpointCommitDigest.MatchString(m.CommitSHA) || !checkpointDigest.MatchString(m.SourceSHA256) || !checkpointDigest.MatchString(m.ArchiveSHA256) ||
 		m.ArchiveBytes <= 0 || m.ArchiveBytes > maxCheckpointArchiveBytes {
 		return nil, errors.New("checkpoint manifest is invalid")
 	}

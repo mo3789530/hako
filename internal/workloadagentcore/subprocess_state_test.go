@@ -1,6 +1,7 @@
 package workloadagentcore
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -16,11 +17,28 @@ func validSubprocessSnapshot() SubprocessSnapshot {
 		Generation:    2,
 		Revision:      3,
 		Subprocess:    SubprocessStateSpec{Type: "speckit", Version: "1"},
+		WorkflowRunID: "workflow_1",
 		State:         ProcessRunning,
 		CurrentStep:   "plan",
 		Artifacts: []SubprocessArtifact{{ID: "artifact-1", Name: "plan.md", Kind: "other", SizeBytes: 32,
 			SHA256: strings.Repeat("a", 64)}},
 		UpdatedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
+	}
+}
+
+func TestDecodeSubprocessSnapshotRefRejectsDuplicateIdentityFields(t *testing.T) {
+	ref := SubprocessSnapshotRef{TenantID: "tenant-1", RunID: "run-1", AttemptID: "attempt-1", SubprocessType: "speckit",
+		Generation: 1, Revision: 1, SHA256: strings.Repeat("a", 64)}
+	encoded, err := json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeSubprocessSnapshotRef(encoded); err != nil {
+		t.Fatalf("valid snapshot ref rejected: %v", err)
+	}
+	duplicate := strings.Replace(string(encoded), `"tenant_id":"tenant-1"`, `"tenant_id":"tenant-1","tenant_id":"tenant-2"`, 1)
+	if _, err := DecodeSubprocessSnapshotRef([]byte(duplicate)); !errors.Is(err, ErrSubprocessSnapshot) {
+		t.Fatalf("duplicate snapshot ref identity accepted: %v", err)
 	}
 }
 
@@ -78,6 +96,8 @@ func TestSubprocessSnapshotRequiresRevisionBoundSpecKitApproval(t *testing.T) {
 func TestSubprocessSnapshotRejectsInvalidAndPrivateFields(t *testing.T) {
 	for name, mutate := range map[string]func(*SubprocessSnapshot){
 		"unknown state":           func(s *SubprocessSnapshot) { s.State = "paused" },
+		"missing workflow run id": func(s *SubprocessSnapshot) { s.WorkflowRunID = "" },
+		"invalid workflow run id": func(s *SubprocessSnapshot) { s.WorkflowRunID = "../workflow" },
 		"invalid identity":        func(s *SubprocessSnapshot) { s.RunID = "../run" },
 		"invalid step":            func(s *SubprocessSnapshot) { s.CurrentStep = "Plan\nsecret" },
 		"failed without code":     func(s *SubprocessSnapshot) { s.State = ProcessFailed },

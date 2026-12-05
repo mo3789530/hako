@@ -52,6 +52,39 @@ func InvokeOnce(ctx context.Context, store workloadjournal.Store, current worklo
 	return claimed, draft, nil
 }
 
+// InvokeSubprocessOnce claims the same durable attempt fence as Direct before
+// invoking protocol v2. A lost or malformed response is non-replayable because
+// the Spec Kit Runtime may already have advanced its persisted workflow state.
+func InvokeSubprocessOnce(ctx context.Context, store workloadjournal.Store, current workloadjournal.Snapshot,
+	lease workloadjournal.AttemptLease, input SubprocessInvocationRequest, invoker RuntimeInvoker,
+	now time.Time) (workloadjournal.Snapshot, SubprocessInvocationResult, error) {
+	if ctx == nil || ctx.Err() != nil || store == nil || invoker == nil || current.Journal.Validate() != nil ||
+		input.Command != journalCommand(current.Journal) || !workloadjournal.AttemptLeaseHeld(current, lease, now) {
+		return workloadjournal.Snapshot{}, SubprocessInvocationResult{}, ErrNotReady
+	}
+	prepared, err := PreparedInvocationFromJournal(current.Journal)
+	if err != nil {
+		return workloadjournal.Snapshot{}, SubprocessInvocationResult{}, ErrNotReady
+	}
+	body, err := EncodeSubprocessInvocationRequest(input)
+	if err != nil {
+		return workloadjournal.Snapshot{}, SubprocessInvocationResult{}, ErrNotReady
+	}
+	claimed, err := ClaimInvocation(ctx, store, current, now)
+	if err != nil {
+		return workloadjournal.Snapshot{}, SubprocessInvocationResult{}, err
+	}
+	response, err := invoker.Invoke(ctx, prepared.Runtime, prepared.SessionID, body)
+	if err != nil || len(response) == 0 || len(response) > maxSubprocessProtocolBodyBytes {
+		return claimed, SubprocessInvocationResult{}, ErrInvocationOutcomeUnknown
+	}
+	result, err := DecodeSubprocessInvocationResponse(response, input)
+	if err != nil {
+		return claimed, SubprocessInvocationResult{}, ErrInvocationOutcomeUnknown
+	}
+	return claimed, result, nil
+}
+
 func journalCommand(j workloadjournal.Journal) workloadjournal.Command {
 	return workloadjournal.Command{TenantID: j.TenantID, WorkloadRunID: j.WorkloadRunID,
 		AttemptID: j.AttemptID, Generation: j.Generation, ResourcePlaneID: j.ResourcePlaneID,

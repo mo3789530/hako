@@ -271,14 +271,15 @@ const (
 type WorkloadRunState string
 
 const (
-	WorkloadPending      WorkloadRunState = "pending"
-	WorkloadQueued       WorkloadRunState = "queued"
-	WorkloadProvisioning WorkloadRunState = "provisioning"
-	WorkloadRunning      WorkloadRunState = "running"
-	WorkloadSucceeded    WorkloadRunState = "succeeded"
-	WorkloadFailed       WorkloadRunState = "failed"
-	WorkloadCancelled    WorkloadRunState = "cancelled"
-	WorkloadTimedOut     WorkloadRunState = "timed_out"
+	WorkloadPending         WorkloadRunState = "pending"
+	WorkloadQueued          WorkloadRunState = "queued"
+	WorkloadProvisioning    WorkloadRunState = "provisioning"
+	WorkloadRunning         WorkloadRunState = "running"
+	WorkloadWaitingApproval WorkloadRunState = "waiting_approval"
+	WorkloadSucceeded       WorkloadRunState = "succeeded"
+	WorkloadFailed          WorkloadRunState = "failed"
+	WorkloadCancelled       WorkloadRunState = "cancelled"
+	WorkloadTimedOut        WorkloadRunState = "timed_out"
 )
 
 type WorkloadRun struct {
@@ -300,6 +301,8 @@ type WorkloadRun struct {
 	SubprocessType             string                    `json:"subprocess_type"`
 	SubprocessVersion          string                    `json:"subprocess_version"`
 	CheckpointRef              string                    `json:"-"`
+	CheckpointAttemptID        string                    `json:"-"`
+	CheckpointGeneration       int64                     `json:"-"`
 	SubprocessStateRef         string                    `json:"-"`
 	SubprocessStateRevision    int64                     `json:"-"`
 	SubprocessStateAttemptID   string                    `json:"-"`

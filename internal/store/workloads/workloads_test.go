@@ -47,7 +47,9 @@ func TestValidateRunRequiresSafeRepositoryIdentityAndTimeout(t *testing.T) {
 func TestWorkloadStateTransitionsAreForwardOnly(t *testing.T) {
 	if !transitionAllowed(domain.WorkloadPending, domain.WorkloadQueued) ||
 		!transitionAllowed(domain.WorkloadRunning, domain.WorkloadSucceeded) ||
-		!transitionAllowed(domain.WorkloadQueued, domain.WorkloadTimedOut) {
+		!transitionAllowed(domain.WorkloadQueued, domain.WorkloadTimedOut) ||
+		!transitionAllowed(domain.WorkloadRunning, domain.WorkloadWaitingApproval) ||
+		!transitionAllowed(domain.WorkloadWaitingApproval, domain.WorkloadQueued) {
 		t.Fatal("expected valid forward transitions were rejected")
 	}
 	if transitionAllowed(domain.WorkloadSucceeded, domain.WorkloadRunning) ||

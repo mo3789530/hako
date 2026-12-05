@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -37,8 +38,8 @@ func (o checkpointObjects) DeleteObject(_ context.Context, input *s3.DeleteObjec
 func TestS3CheckpointStoreRoundTripAndDelete(t *testing.T) {
 	archive := []byte("s3 checkpoint")
 	hash := sha256.Sum256(archive)
-	manifest := CheckpointManifest{SchemaVersion: 1, TenantID: "tenant_1", RunID: "run_1", AttemptID: "attempt_1", Generation: "gen_1",
-		Subprocess: SubprocessSpec{Type: "direct"}, CommitSHA: "0123456789abcdef0123456789abcdef01234567",
+	manifest := CheckpointManifest{SchemaVersion: 2, TenantID: "tenant_1", RunID: "run_1", AttemptID: "attempt_1", Generation: "gen_1",
+		Subprocess: SubprocessSpec{Type: "direct"}, CommitSHA: "0123456789abcdef0123456789abcdef01234567", SourceSHA256: strings.Repeat("a", 64),
 		ArchiveSHA256: hex.EncodeToString(hash[:]), ArchiveBytes: int64(len(archive))}
 	objects := checkpointObjects{}
 	store, err := NewS3CheckpointStore(objects, "hako-checkpoints", "root", "")
@@ -48,6 +49,11 @@ func TestS3CheckpointStoreRoundTripAndDelete(t *testing.T) {
 	ref, err := store.Save(context.Background(), SaveCheckpointRequest{Manifest: manifest, Archive: archive})
 	if err != nil {
 		t.Fatal(err)
+	}
+	loadedManifest, err := store.ReadManifest(context.Background(), ref)
+	if err != nil || loadedManifest.TenantID != manifest.TenantID || loadedManifest.RunID != manifest.RunID ||
+		loadedManifest.ArchiveSHA256 != manifest.ArchiveSHA256 || loadedManifest.SourceSHA256 != manifest.SourceSHA256 {
+		t.Fatalf("read checkpoint manifest = %+v, %v", loadedManifest, err)
 	}
 	destination := t.TempDir() + "/restore.tar.zst"
 	if err := store.Restore(context.Background(), ref, destination); err != nil {

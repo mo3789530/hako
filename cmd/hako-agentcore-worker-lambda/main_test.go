@@ -48,3 +48,20 @@ func TestConfiguredDeploymentRejectsUnsafeTargetsAndSecrets(t *testing.T) {
 		})
 	}
 }
+
+func TestConfiguredSubprocessDeployment(t *testing.T) {
+	environment := validEnvironment()
+	getenv := func(name string) string { return environment[name] }
+	if config, err := configuredDeployment(getenv); err != nil || config.SubprocessURL != "" {
+		t.Fatalf("default Subprocess configuration: %v", err)
+	}
+	environment["HAKO_AGENTCORE_SUBPROCESS_URL"] = "https://control.example.test"
+	if _, err := configuredDeployment(getenv); err == nil {
+		t.Fatal("accepted partial Subprocess configuration")
+	}
+	environment["HAKO_AGENTCORE_SUBPROCESS_BUCKET"] = "hako-checkpoints-test"
+	environment["HAKO_AGENTCORE_SUBPROCESS_SECRET_ARN"] = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:hako/subprocess-AbCd"
+	if _, err := configuredDeployment(getenv); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -81,7 +81,7 @@ func preparedInvocationFromFrozenJournal(j workloadjournal.Journal) (PreparedInv
 
 func terminalExecution(state workloadjournal.ExecutionState) bool {
 	switch state {
-	case workloadjournal.Succeeded, workloadjournal.Failed, workloadjournal.Cancelled, workloadjournal.TimedOut:
+	case workloadjournal.WaitingApproval, workloadjournal.Succeeded, workloadjournal.Failed, workloadjournal.Cancelled, workloadjournal.TimedOut:
 		return true
 	default:
 		return false

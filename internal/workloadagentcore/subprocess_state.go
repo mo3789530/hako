@@ -43,6 +43,7 @@ type SubprocessSnapshot struct {
 	Generation    int64                `json:"generation"`
 	Revision      int64                `json:"revision"`
 	Subprocess    SubprocessStateSpec  `json:"subprocess"`
+	WorkflowRunID string               `json:"workflow_run_id,omitempty"`
 	State         ProcessState         `json:"state"`
 	CurrentStep   string               `json:"current_step,omitempty"`
 	Artifacts     []SubprocessArtifact `json:"artifacts,omitempty"`
@@ -100,6 +101,23 @@ func (r SubprocessSnapshotRef) Validate() error {
 	return nil
 }
 
+// ValidSubprocessApprovalID validates the opaque approval identifier accepted
+// by Hako's decision endpoint.
+func ValidSubprocessApprovalID(value string) bool { return subprocessStateID.MatchString(value) }
+
+func DecodeSubprocessSnapshotRef(data []byte) (SubprocessSnapshotRef, error) {
+	var ref SubprocessSnapshotRef
+	if len(data) == 0 || len(data) > 4096 || rejectDuplicateJSONFields(data) != nil {
+		return SubprocessSnapshotRef{}, ErrSubprocessSnapshot
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&ref) != nil || decoder.Decode(new(any)) != io.EOF || ref.Validate() != nil {
+		return SubprocessSnapshotRef{}, ErrSubprocessSnapshot
+	}
+	return ref, nil
+}
+
 // Validate checks the complete public-safe snapshot contract before storing,
 // returning, or acting on a workflow state object.
 func (s SubprocessSnapshot) Validate() error {
@@ -111,6 +129,10 @@ func (s SubprocessSnapshot) Validate() error {
 		return ErrSubprocessSnapshot
 	}
 	if s.CurrentStep != "" && !subprocessStateStep.MatchString(s.CurrentStep) {
+		return ErrSubprocessSnapshot
+	}
+	if (s.Subprocess.Type == "speckit" && !workflowRunIDPattern.MatchString(s.WorkflowRunID)) ||
+		(s.Subprocess.Type != "speckit" && s.WorkflowRunID != "") {
 		return ErrSubprocessSnapshot
 	}
 	if (s.State == ProcessWaiting) != (s.Approval != nil) || (s.Approval != nil && s.Subprocess.Type != "speckit") {

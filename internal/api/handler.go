@@ -36,6 +36,7 @@ import (
 	"github.com/mo3789530/hako/internal/store/users"
 	"github.com/mo3789530/hako/internal/store/workloads"
 	"github.com/mo3789530/hako/internal/store/workspaces"
+	"github.com/mo3789530/hako/internal/workloadagentcore"
 	"github.com/mo3789530/hako/internal/workspacesession"
 )
 
@@ -64,29 +65,32 @@ type AgentProposalPublicationSubmitter interface {
 }
 
 type WorkspaceCreateConfig struct {
-	Region                                   string
-	RequiredCapabilities                     []string
-	RuntimeClass                             string
-	Image                                    string
-	WorkloadRunsEnabled                      bool
-	CodingAgentRunsEnabled                   bool
-	WebhookWorkloadTriggersEnabled           bool
-	GitHubAppManagementEnabled               bool
-	GitHubAppProofVerifier                   TenantGitHubAppProofVerifier
-	TenantGitHubWebhookHandler               http.Handler
-	TenantGitHubSetupResolver                TenantGitHubSetupVerifierResolver
-	ResourcePlaneHealthReportKeyResolver     ResourcePlaneHealthReportKeyResolver
-	ResourcePlaneServiceReportKeyResolver    ResourcePlaneServiceReportKeyResolver
-	ResourcePlaneWorkloadSpecKeyResolver     ResourcePlaneWorkloadSpecKeyResolver
-	ResourcePlaneArtifactCleanupKeyResolver  ResourcePlaneArtifactCleanupKeyResolver
-	ResourcePlaneWorkspaceSessionKeyResolver ResourcePlaneWorkspaceSessionKeyResolver
-	ResourcePlaneArtifactGatewayOrigins      map[domain.ResourcePlaneID]string
-	WorkspaceSessionTicketIssuer             workspacesession.Issuer
-	GitHubOIDCPolicyVerifier                 interface {
+	Region                                    string
+	RequiredCapabilities                      []string
+	RuntimeClass                              string
+	Image                                     string
+	WorkloadRunsEnabled                       bool
+	CodingAgentRunsEnabled                    bool
+	WebhookWorkloadTriggersEnabled            bool
+	GitHubAppManagementEnabled                bool
+	GitHubAppProofVerifier                    TenantGitHubAppProofVerifier
+	TenantGitHubWebhookHandler                http.Handler
+	TenantGitHubSetupResolver                 TenantGitHubSetupVerifierResolver
+	ResourcePlaneHealthReportKeyResolver      ResourcePlaneHealthReportKeyResolver
+	ResourcePlaneServiceReportKeyResolver     ResourcePlaneServiceReportKeyResolver
+	ResourcePlaneWorkloadSpecKeyResolver      ResourcePlaneWorkloadSpecKeyResolver
+	ResourcePlaneSubprocessHandoffKeyResolver ResourcePlaneSubprocessHandoffKeyResolver
+	ResourcePlaneArtifactCleanupKeyResolver   ResourcePlaneArtifactCleanupKeyResolver
+	ResourcePlaneWorkspaceSessionKeyResolver  ResourcePlaneWorkspaceSessionKeyResolver
+	ResourcePlaneArtifactGatewayOrigins       map[domain.ResourcePlaneID]string
+	WorkspaceSessionTicketIssuer              workspacesession.Issuer
+	GitHubOIDCPolicyVerifier                  interface {
 		Verify(context.Context, string, deploypolicy.Policy, string, int64) (deploypolicy.Claims, error)
 	}
 	GitHubEnvironmentApprovalVerifier GitHubEnvironmentApprovalVerifier
 	AgentProposalPublicationSubmitter AgentProposalPublicationSubmitter
+	SubprocessSnapshots               workloadagentcore.SubprocessSnapshotStore
+	SubprocessCheckpoints             workloadagentcore.CheckpointStore
 }
 
 type workspaceCreateRequest struct {
@@ -214,6 +218,14 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	if workspaceConfig.ResourcePlaneWorkloadSpecKeyResolver != nil {
 		e.GET("/v1/internal/resource-planes/:resource_plane_id/tenants/:tenant_id/workloads/:workload_run_id/attempts/:attempt_id/generations/:generation/specification",
 			getResourcePlaneWorkloadSpecification(pool, workspaceConfig.ResourcePlaneWorkloadSpecKeyResolver))
+	}
+	if workspaceConfig.ResourcePlaneSubprocessHandoffKeyResolver != nil && workspaceConfig.SubprocessSnapshots != nil && workspaceConfig.SubprocessCheckpoints != nil {
+		e.POST("/v1/internal/resource-planes/:resource_plane_id/workload-subprocess-handoffs",
+			putResourcePlaneSubprocessHandoff(pool, workspaceConfig.ResourcePlaneSubprocessHandoffKeyResolver,
+				workspaceConfig.SubprocessCheckpoints, workspaceConfig.SubprocessSnapshots))
+		e.POST("/v1/internal/resource-planes/:resource_plane_id/workload-subprocess-resumes",
+			postResourcePlaneSubprocessResume(pool, workspaceConfig.ResourcePlaneSubprocessHandoffKeyResolver,
+				workspaceConfig.SubprocessCheckpoints, workspaceConfig.SubprocessSnapshots))
 	}
 	if workspaceConfig.ResourcePlaneArtifactCleanupKeyResolver != nil {
 		group := e.Group("/v1/internal/resource-planes/:resource_plane_id/workload-artifacts")
@@ -391,6 +403,12 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	protected.POST("/v1/tenants/:tenant_id/workload-runs", createWorkloadRun(pool, workspaceConfig),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	protected.GET("/v1/tenants/:tenant_id/workload-runs/:run_id", getWorkloadRun(pool),
+		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
+	protected.GET("/v1/tenants/:tenant_id/workload-runs/:run_id/subprocess",
+		getWorkloadSubprocess(pool, workspaceConfig.SubprocessSnapshots),
+		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
+	protected.POST("/v1/tenants/:tenant_id/workload-runs/:run_id/subprocess/approvals/:approval_id/decision",
+		decideWorkloadSubprocessApproval(pool, workspaceConfig.SubprocessSnapshots),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	protected.GET("/v1/tenants/:tenant_id/workload-runs/:run_id/agent-publication", getWorkloadAgentPublication(pool),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))

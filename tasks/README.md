@@ -4,14 +4,14 @@
 
 ## 現在の着手候補
 
-- [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Console、Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューとDirect Run作成、artifact downloadをローカル実装。OpenAPI型生成、CI、17件のmock E2Eを追加。実Cognito/staging、Spec Kit承認/再開APIはタスク本文の外部ゲートと依存を参照。
+- [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Consoleをページ単位で構成し、Tailwind CSS、Oxlint、Oxfmtを追加。Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューとDirect Run作成、artifact downloadをローカル実装。OpenAPI型生成、CI、19件のmock E2Eを追加。実Cognito/staging、Spec Kit承認/再開APIはタスク本文の外部ゲートと依存を参照。
 
-- [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。
+- [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。Workloadの承認待ち状態・再キュー遷移を追加済み。AgentCore Invocation/Worker handoffはローカル実装中、実Runtime受け入れのみAWS待ち。
 
-- [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-boundな公開状態スナップショット契約とS3/Filesystem/Memoryの不変Store、DSQLのfenced reference adoptionを実装済み。Runtime発行bridge、GET API、承認/restart、UIはTask 100 Adapter契約待ちのためblocked。PostgreSQL統合テストは`HAKO_TEST_DATABASE_URL`未設定でskip。
+- [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-bound snapshot/S3・Filesystem・Memory store、immutable object保存後にDSQL fencing/outbox採用するSnapshot Adopter、認証済みGET状態API、Owner/Admin承認Decision API、OpenAPI型、進捗/承認UIをローカル実装。Decisionは標準Scheduler Outbox経由で新Attemptを作成する。AWS Emulator・PostgreSQL認可/redaction/adoption/decision統合テストとPlaywright E2Eを追加。Runtime snapshot producer/checkpoint復元と承認決定を使った実Workflow resumeはTask 100のRuntime接続待ち。
 - [Task 103 — Web Console Workload Artifact Download](task-103-web-artifact-download.md): Control Plane設定origin→短期ticket→Resource Plane Gatewayのブラウザー配信、厳密なCORS、size/SHA-256検証、OpenAPI/UI/E2Eをローカル実装済み。AWSのSecret/origin/bucket/allowed-origin設定と実配信は未検証。
 
-- [AWS Emulator integration tests](../docs/aws-emulator-tests.md): バージョン固定の公式AWS Emulatorで、S3 Checkpoint、SQS結果Publisher、Secrets Manager adapterをローカルとCIで検証する任意ターゲット`make test-aws-emulator`を追加。IAM/実行基盤のAWS受入の代替ではない。
+- [AWS Emulator integration tests](../docs/aws-emulator-tests.md): バージョン固定の公式AWS Emulatorで、S3 Checkpoint・Subprocess Snapshot、SQS結果Publisher、Secrets Manager adapterをローカルとCIで検証する任意ターゲット`make test-aws-emulator`を追加。2026-11-29に4テスト全件の通過を確認。IAM/実行基盤のAWS受入の代替ではない。
 
 - **Task 90 — AgentCore Runtime Coding Agent**：実行バックエンド追加の親タスク。全体状況は[Task 90](task-90-agentcore-coding-agent.md)を参照。
 - **次の依存タスク**：[91 — Runtime・作業領域](task-91-agent-runtime-and-workspace.md) → [92 — ハーネス・モデル](task-92-coding-agent-harness-model.md) および [93 — ソース・変更提案](task-93-agent-source-proposal-contract.md) → [94 — 検証・Terraform](task-94-coding-agent-verification-terraform.md) と [95 — 隔離・資格情報](task-95-agent-isolation-and-credentials.md) → [96 — 運用・E2E](task-96-agentcore-lifecycle-operations.md)。

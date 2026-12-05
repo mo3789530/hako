@@ -30,7 +30,7 @@ func AcquireAttemptLease(ctx context.Context, store Store, command Command, owne
 		return AttemptLease{}, Snapshot{}, err
 	}
 	if !matchesCommand(current.Journal, command) || current.ETag == "" || current.Journal.Validate() != nil ||
-		current.Journal.ResultPublished {
+		current.Journal.ResultPublished || current.Journal.HandoffPublished {
 		return AttemptLease{}, Snapshot{}, ErrConflict
 	}
 	if current.Journal.AttemptLeaseOwner != "" && current.Journal.AttemptLeaseExpires.After(now.UTC()) {

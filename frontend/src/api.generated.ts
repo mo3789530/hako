@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant_id}/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the authenticated user's membership in a tenant */
+        get: operations["getTenantMembership"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant_id}/github/installations": {
         parameters: {
             query?: never;
@@ -135,6 +152,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant_id}/workload-runs/{run_id}/subprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read safe progress metadata for a visible Coding Agent Run
+         * @description Returns the current attempt-bound snapshot projection without exposing its storage reference. Responses are not cacheable.
+         */
+        get: operations["getWorkloadSubprocessStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/workload-runs/{run_id}/subprocess/approvals/{approval_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record an authorized Spec Kit approval decision and queue a fresh Runtime attempt
+         * @description Requires Tenant Owner/Admin authorization. The decision and resume event are committed atomically; this endpoint does not start a Runtime.
+         */
+        post: operations["decideWorkloadSubprocessApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant_id}/workload-runs/{run_id}/artifacts/{artifact_id}/download-ticket": {
         parameters: {
             query?: never;
@@ -178,6 +235,11 @@ export interface components {
     schemas: {
         /** @enum {string} */
         TenantRole: "owner" | "admin" | "member";
+        TenantMembership: {
+            tenant_id: string;
+            user_id: string;
+            role: components["schemas"]["TenantRole"];
+        };
         TenantSummary: {
             id: string;
             name: string;
@@ -257,7 +319,7 @@ export interface components {
         /** @enum {string} */
         WorkloadKind: "job" | "agent" | "preview";
         /** @enum {string} */
-        WorkloadState: "pending" | "queued" | "provisioning" | "running" | "succeeded" | "failed" | "cancelled" | "timed_out";
+        WorkloadState: "pending" | "queued" | "provisioning" | "running" | "waiting_approval" | "succeeded" | "failed" | "cancelled" | "timed_out";
         WorkloadArtifact: {
             id: string;
             kind: string;
@@ -334,6 +396,54 @@ export interface components {
             total: number;
             limit: number;
             offset: number;
+        };
+        WorkloadSubprocessStatus: {
+            tenant_id: string;
+            workload_run_id: string;
+            available: boolean;
+            subprocess: components["schemas"]["SubprocessStateSpec"];
+            /** @enum {string} */
+            state: "unavailable" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
+            current_step?: string;
+            /** Format: int64 */
+            revision?: number;
+            artifacts?: components["schemas"]["SubprocessArtifact"][];
+            approval?: components["schemas"]["SubprocessApproval"];
+            error_code?: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        WorkloadSubprocessApprovalDecisionRequest: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            /** Format: int64 */
+            expected_revision: number;
+        };
+        WorkloadSubprocessApprovalDecisionResponse: {
+            state: components["schemas"]["WorkloadState"];
+            /** Format: int64 */
+            revision: number;
+            duplicate: boolean;
+        };
+        SubprocessStateSpec: {
+            /** @enum {string} */
+            type: "direct" | "speckit";
+            version: string;
+        };
+        SubprocessArtifact: {
+            id: string;
+            name: string;
+            kind: string;
+            /** Format: int64 */
+            size_bytes: number;
+            sha256: string;
+            redacted: boolean;
+        };
+        SubprocessApproval: {
+            id: string;
+            /** Format: int64 */
+            revision: number;
+            summary: string;
         };
         ErrorEnvelope: {
             error: {
@@ -424,6 +534,31 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthorized"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    getTenantMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tenant membership and role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMembership"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["ServerError"];
         };
     };
@@ -611,6 +746,118 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["ServerError"];
+        };
+    };
+    getWorkloadSubprocessStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current Subprocess status, or unavailable when no snapshot has been published */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkloadSubprocessStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+            /** @description Stored status failed integrity or identity validation */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Subprocess snapshot storage is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decideWorkloadSubprocessApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                run_id: components["parameters"]["RunId"];
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkloadSubprocessApprovalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Decision accepted or an identical retry acknowledged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkloadSubprocessApprovalDecisionResponse"];
+                };
+            };
+            /** @description Invalid approval identifier or decision request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Snapshot revision is stale or a conflicting decision already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            500: components["responses"]["ServerError"];
+            /** @description Stored status failed integrity or identity validation */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Subprocess snapshot storage is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     createWorkloadArtifactDownloadTicket: {

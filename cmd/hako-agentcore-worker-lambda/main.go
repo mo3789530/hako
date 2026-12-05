@@ -39,19 +39,24 @@ var (
 )
 
 type deploymentConfig struct {
-	ResourcePlaneID string
-	BrokerURL       string
-	BrokerCertARN   string
-	BrokerKeyARN    string
-	BrokerCAARN     string
-	JournalBucket   string
-	JournalPrefix   string
-	SourceBucket    string
-	SourcePrefix    string
-	ArtifactBucket  string
-	ArtifactPrefix  string
-	ArtifactKMSKey  string
-	ResultQueueURL  string
+	ResourcePlaneID  string
+	BrokerURL        string
+	BrokerCertARN    string
+	BrokerKeyARN     string
+	BrokerCAARN      string
+	JournalBucket    string
+	JournalPrefix    string
+	SourceBucket     string
+	SourcePrefix     string
+	ArtifactBucket   string
+	ArtifactPrefix   string
+	ArtifactKMSKey   string
+	ResultQueueURL   string
+	SubprocessURL    string
+	SubprocessKeyARN string
+	SubprocessBucket string
+	SubprocessPrefix string
+	SubprocessKMSKey string
 }
 
 func main() {
@@ -122,10 +127,39 @@ func run() error {
 	if err != nil {
 		return errors.New("configure AgentCore Runtime provider")
 	}
-	worker, err := workloadcontroller.NewAgentCoreWorkloadWorker(workloadcontroller.AgentCoreWorkloadWorkerConfig{
+	workerConfig := workloadcontroller.AgentCoreWorkloadWorkerConfig{
 		Journal: journal, Inputs: inputs, Invoker: provider, Stopper: provider, Artifacts: artifacts,
 		Publisher: publisher, LeaseTTL: 20 * time.Minute,
-	})
+	}
+	if config.SubprocessURL != "" {
+		key, err := readSecret(ctx, secrets, config.SubprocessKeyARN, 4096)
+		if err != nil {
+			return errors.New("load Subprocess broker credentials")
+		}
+		defer wipeSecretBytes(key)
+		planeID := domain.ResourcePlaneID(config.ResourcePlaneID)
+		workerConfig.SubprocessCheckpoints, err = workloadagentcore.NewS3CheckpointStore(s3Client, config.SubprocessBucket, config.SubprocessPrefix, config.SubprocessKMSKey)
+		if err != nil {
+			return err
+		}
+		workerConfig.SubprocessSnapshots, err = workloadagentcore.NewS3SubprocessSnapshotStore(s3Client, config.SubprocessBucket, config.SubprocessPrefix, config.SubprocessKMSKey)
+		if err != nil {
+			return err
+		}
+		workerConfig.SubprocessHandoffs, err = workloadcontroller.NewControlPlaneSubprocessHandoffPublisher(workloadcontroller.SubprocessHandoffPublisherConfig{
+			Endpoint: config.SubprocessURL, ResourcePlaneID: planeID, HMACKey: key,
+		})
+		if err != nil {
+			return err
+		}
+		workerConfig.SubprocessResumeBroker, err = workloadcontroller.NewHTTPSubprocessResumeBroker(workloadcontroller.HTTPSubprocessResumeBrokerConfig{
+			Endpoint: config.SubprocessURL, ResourcePlaneID: planeID, HMACKey: key,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	worker, err := workloadcontroller.NewAgentCoreWorkloadWorker(workerConfig)
 	if err != nil {
 		return errors.New("configure AgentCore Workload worker")
 	}
@@ -176,6 +210,23 @@ func configuredDeployment(getenv func(string) string) (deploymentConfig, error) 
 		ArtifactPrefix:  strings.TrimSpace(getenv("HAKO_AGENTCORE_ARTIFACT_PREFIX")),
 		ArtifactKMSKey:  strings.TrimSpace(getenv("HAKO_AGENTCORE_ARTIFACT_KMS_KEY_ID")),
 		ResultQueueURL:  strings.TrimSpace(getenv("HAKO_AGENTCORE_RESULT_QUEUE_URL")),
+	}
+	config.SubprocessURL = strings.TrimSpace(getenv("HAKO_AGENTCORE_SUBPROCESS_URL"))
+	config.SubprocessKeyARN = strings.TrimSpace(getenv("HAKO_AGENTCORE_SUBPROCESS_SECRET_ARN"))
+	config.SubprocessBucket = strings.TrimSpace(getenv("HAKO_AGENTCORE_SUBPROCESS_BUCKET"))
+	config.SubprocessPrefix = strings.TrimSpace(getenv("HAKO_AGENTCORE_SUBPROCESS_PREFIX"))
+	config.SubprocessKMSKey = strings.TrimSpace(getenv("HAKO_AGENTCORE_SUBPROCESS_KMS_KEY_ID"))
+	if config.SubprocessURL != "" || config.SubprocessKeyARN != "" || config.SubprocessBucket != "" ||
+		config.SubprocessPrefix != "" || config.SubprocessKMSKey != "" {
+		endpoint, err := url.Parse(config.SubprocessURL)
+		if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil ||
+			endpoint.Path != "" || endpoint.ForceQuery || endpoint.RawQuery != "" || endpoint.Fragment != "" ||
+			!secretARNPattern.MatchString(config.SubprocessKeyARN) || config.SubprocessKeyARN == config.BrokerCertARN ||
+			config.SubprocessKeyARN == config.BrokerKeyARN || config.SubprocessKeyARN == config.BrokerCAARN ||
+			!validWorkerBucket(config.SubprocessBucket) || !validWorkerPrefix(config.SubprocessPrefix) ||
+			len(config.SubprocessKMSKey) > 2048 || strings.ContainsAny(config.SubprocessKMSKey, "\r\n\x00") {
+			return deploymentConfig{}, errors.New("AgentCore Subprocess deployment configuration is invalid")
+		}
 	}
 	parsed, err := url.Parse(config.BrokerURL)
 	resultURL, resultErr := url.Parse(config.ResultQueueURL)

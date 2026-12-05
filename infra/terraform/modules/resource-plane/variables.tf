@@ -318,20 +318,27 @@ variable "agentcore_command_visibility_timeout_seconds" {
 variable "agentcore_worker_deployment" {
   description = "Optional default-off ARM64 AgentCore orchestration Lambda. This worker does not run repository code; the configured AgentCore Runtime does."
   type = object({
-    zip_path                       = string
-    broker_url                     = string
-    broker_client_cert_secret_arn  = string
-    broker_client_key_secret_arn   = string
-    broker_ca_secret_arn           = string
-    journal_bucket_arn             = string
-    journal_prefix                 = string
-    journal_kms_key_arn            = optional(string, "")
-    source_bucket_arn              = string
-    source_prefix                  = string
-    source_kms_key_arn             = optional(string, "")
-    artifact_bucket_arn            = string
-    artifact_prefix                = string
-    artifact_kms_key_arn           = optional(string, "")
+    zip_path                      = string
+    broker_url                    = string
+    broker_client_cert_secret_arn = string
+    broker_client_key_secret_arn  = string
+    broker_ca_secret_arn          = string
+    journal_bucket_arn            = string
+    journal_prefix                = string
+    journal_kms_key_arn           = optional(string, "")
+    source_bucket_arn             = string
+    source_prefix                 = string
+    source_kms_key_arn            = optional(string, "")
+    artifact_bucket_arn           = string
+    artifact_prefix               = string
+    artifact_kms_key_arn          = optional(string, "")
+    subprocess = optional(object({
+      url         = string
+      secret_arn  = string
+      bucket_arn  = string
+      prefix      = string
+      kms_key_arn = optional(string, "")
+    }))
     runtime_arns                   = list(string)
     additional_secret_kms_key_arns = optional(list(string), [])
     lambda_timeout_seconds         = number
@@ -343,6 +350,16 @@ variable "agentcore_worker_deployment" {
     }), null)
   })
   default = null
+
+  validation {
+    condition = try(var.agentcore_worker_deployment.subprocess, null) == null ? true : (
+      can(regex("^https://[^/?#@]+$", var.agentcore_worker_deployment.subprocess.url)) &&
+      can(regex("^arn:(aws|aws-us-gov|aws-cn):s3:::[a-z0-9][a-z0-9.-]+$", var.agentcore_worker_deployment.subprocess.bucket_arn)) &&
+      can(regex("^[A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z0-9]$", var.agentcore_worker_deployment.subprocess.prefix)) &&
+      can(regex("^arn:(aws|aws-us-gov|aws-cn):secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$", var.agentcore_worker_deployment.subprocess.secret_arn))
+    )
+    error_message = "Subprocess requires an HTTPS origin, a signing Secret ARN, an S3 bucket ARN and a literal object prefix."
+  }
 
   validation {
     condition = var.agentcore_worker_deployment == null || (

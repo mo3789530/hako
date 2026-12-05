@@ -119,6 +119,21 @@ resource "aws_iam_role_policy" "agentcore_worker" {
         Effect   = "Allow"
         Action   = ["kms:GenerateDataKey"]
         Resource = var.agentcore_worker_deployment.artifact_kms_key_arn
+        }], var.agentcore_worker_deployment.subprocess == null ? [] : [{
+        Sid      = "ReadSubprocessSigningSecret"
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = var.agentcore_worker_deployment.subprocess.secret_arn
+        }, {
+        Sid      = "StoreSubprocessState"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject"]
+        Resource = "${var.agentcore_worker_deployment.subprocess.bucket_arn}/${var.agentcore_worker_deployment.subprocess.prefix}/*"
+        }], try(var.agentcore_worker_deployment.subprocess.kms_key_arn, "") == "" ? [] : [{
+        Sid      = "EncryptSubprocessState"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
+        Resource = var.agentcore_worker_deployment.subprocess.kms_key_arn
         }], var.agentcore_worker_deployment.vpc_config == null ? [] : [{
         Sid    = "CreateLambdaVpcNetworkInterfaces"
         Effect = "Allow"
@@ -157,7 +172,7 @@ resource "aws_lambda_function" "agentcore_worker" {
   reserved_concurrent_executions = var.agentcore_worker_deployment.reserved_concurrent_executions
 
   environment {
-    variables = {
+    variables = merge({
       HAKO_AGENTCORE_RESOURCE_PLANE_ID      = var.resource_plane_id
       HAKO_AGENTCORE_BROKER_URL             = var.agentcore_worker_deployment.broker_url
       HAKO_AGENTCORE_BROKER_CERT_SECRET_ARN = var.agentcore_worker_deployment.broker_client_cert_secret_arn
@@ -171,7 +186,13 @@ resource "aws_lambda_function" "agentcore_worker" {
       HAKO_AGENTCORE_ARTIFACT_PREFIX        = var.agentcore_worker_deployment.artifact_prefix
       HAKO_AGENTCORE_ARTIFACT_KMS_KEY_ID    = var.agentcore_worker_deployment.artifact_kms_key_arn
       HAKO_AGENTCORE_RESULT_QUEUE_URL       = aws_sqs_queue.workload_results[0].url
-    }
+      }, var.agentcore_worker_deployment.subprocess == null ? {} : {
+      HAKO_AGENTCORE_SUBPROCESS_URL        = var.agentcore_worker_deployment.subprocess.url
+      HAKO_AGENTCORE_SUBPROCESS_SECRET_ARN = var.agentcore_worker_deployment.subprocess.secret_arn
+      HAKO_AGENTCORE_SUBPROCESS_BUCKET     = split(":::", var.agentcore_worker_deployment.subprocess.bucket_arn)[1]
+      HAKO_AGENTCORE_SUBPROCESS_PREFIX     = var.agentcore_worker_deployment.subprocess.prefix
+      HAKO_AGENTCORE_SUBPROCESS_KMS_KEY_ID = var.agentcore_worker_deployment.subprocess.kms_key_arn
+    })
   }
 
   dynamic "vpc_config" {

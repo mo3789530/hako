@@ -1,14 +1,18 @@
 # Task 102 — Subprocess Status and Approval API
 
-Status: Blocked. Parent: Task 100 items 7–10 and Task 101 FE-07.
-Priority: P1. Snapshot contract, immutable stores, and DSQL fenced adoption
-are implemented locally. Remaining work requires the Task 100 Runtime producer,
-checkpoint handoff, and resume contract; no independent API/UI slice can safely
-publish or authorize subprocess state before that producer exists.
+Status: Local implementation complete. Live Resource Plane deployment and Task 100 AgentCore acceptance remain blocked on AWS staging. Parent: Task 100 items 7–10 and Task 101 FE-07.
+Priority: P1. Snapshot contract, immutable stores, DSQL fenced adoption, and a
+read-only authenticated status endpoint are implemented. Runtime snapshot
+publication and approval/resume remain gated on the Task 100 Runtime producer
+and checkpoint handoff.
 
 Snapshot contract and immutable storage are locally implemented and verified
-with `go test ./...` (2026-11-29). API publication/read, approval decisions,
-and UI remain blocked on the Task 100 Runtime adapter contract.
+with Go tests (2026-11-29). The authenticated status reader checks the
+DSQL-adopted reference against the immutable snapshot and current Run pins,
+then omits storage refs. Its PostgreSQL integration test covers owner/requester
+visibility and public response redaction. Owner/Admin decision API and UI
+controls are implemented; full state publication and checkpoint-backed Runtime
+resume remain gated on Task 100 item 8.
 
 ## Goal
 
@@ -30,28 +34,59 @@ publishes a supported state snapshot.
    Tenant/Run/attempt and verify the snapshot digest on read. DSQL remains the
    authority for adopting the latest reference with Run/attempt fencing. Added
    fake-tested stores and tamper/identity checks in
-   `internal/workloadagentcore/subprocess_snapshot_store.go` (2026-11-29).
+   `internal/workloadagentcore/subprocess_snapshot_store.go` (2026-11-29). The
+   AWS Emulator test now exercises S3 conditional save, identical retry, read,
+   wrong-revision rejection, and delete (2026-11-29).
 3. [partial] Persist the active snapshot reference/revision in DSQL with
    Run/attempt fencing and a transactional outbox event. Added migration
-   `000196_workload_subprocess_state_ref.sql`, internal Workload Run fields, and
-   `AdoptSubprocessSnapshot` (2026-11-29). The authenticated Resource Plane
-   publisher/read bridge remains blocked until Task 100 item 7 defines a
-   Runtime producer and checkpoint handoff. The tagged PostgreSQL integration
-   test compiles, but was skipped on 2026-11-29 because
-   `HAKO_TEST_DATABASE_URL` is not configured.
-4. [blocked] Implement `GET R/subprocess` with existing Run visibility, safe
-   projection, `no-store`, and explicit unavailable behavior for unsupported
-   Subprocesses. Add OpenAPI, TypeScript types, authorization and integration
-   tests. Blocked until item 3's Resource Plane bridge provides an authorized
-   state reader.
-5. [blocked] Implement approval decision API with approver role checks, expected
-   snapshot revision, idempotent decisions, and an atomic DSQL state/outbox
-   update. Reject stale decisions with 409. No decision directly starts a
-   Runtime; the authorized resume event must be consumed by the controller.
-   Blocked until Task 100 items 7–9 establish approval creation and resume.
-6. [blocked] Connect progress and approval controls in Task 101, including pending,
-   approved, rejected, stale, and unavailable states. Add Playwright E2E.
-   Blocked until items 4–5 have real backing state.
+   `000196_workload_subprocess_state_ref.sql`, internal Workload Run fields,
+   `AdoptSubprocessSnapshot`, and `SubprocessSnapshotAdopter`, which writes and
+   digest-verifies the immutable object before the fenced DSQL transaction. The
+   tagged PostgreSQL integration tests
+   `TestCheckpointLeaseAndAdoptionAreFencedAndAtomic` and
+   `TestSubprocessSnapshotAdopterPersistsThenFencedAdopts` pass against local
+   PostgreSQL (2026-11-29); the latter also proves a delayed duplicate cannot
+   adopt after its lease is consumed. `PausedProcessCheckpointAdopter` now writes
+   and digest-verifies the Checkpoint and waiting snapshot, then adopts both
+   references and transitions the Run to `waiting_approval` under one DSQL
+   revision/attempt/lease fence. Its unit tests and
+   `TestPausedProcessCheckpointAdoptionIsAtomic` pass against local PostgreSQL.
+   The Resource Plane Worker now invokes protocol v2, saves paused Checkpoint
+   and Snapshot objects, journals a bounded immutable ref, and retries handoff
+   publication before stopping the Runtime. An HMAC-authenticated Control Plane
+   route/client pair reloads and verifies both objects before the same DSQL
+   fence; exact replay after an adopted response loss is idempotent. The
+   endpoint is default-off unless its dedicated key and checkpoint/snapshot
+   stores are supplied. A resume broker verifies the persisted DSQL decision
+   and adopted refs before loading immutable material, and the Worker accepts
+   that broker contract for a new attempt. The HMAC-authenticated HTTPS resume
+   lookup endpoint and client are implemented and covered by local tests. The
+   Worker and API can load S3 and Secret settings at startup. Terraform supplies optional routes, scoped IAM permissions, and settings.
+   Live deployment and acceptance are pending, so production remains default-off. AWS is needed
+   for managed-runtime acceptance.
+4. [x] Implement `GET R/subprocess` with existing Run visibility, safe
+   projection, `no-store`, and explicit unavailable behavior when no snapshot
+   exists. Verify the DSQL reference against snapshot storage and current Run
+   pins before returning it. Add OpenAPI/TypeScript generation and PostgreSQL
+   authorization/redaction integration coverage (2026-11-29). Runtime state
+   publication remains a Task 100 dependency.
+5. [partial] Added Owner/Admin-only `POST R/subprocess/approvals/{approval_id}/decision`.
+   It validates the immutable waiting snapshot and expected revision, requires
+   an adopted Checkpoint with the same attempt and generation, records
+   approve/reject idempotently, transitions the Run from `waiting_approval` to
+   `queued`, and inserts the standard minimal `workload_run.schedule_requested`
+   envelope in the same DSQL transaction so the existing Dispatcher/Scheduler
+   creates a fresh attempt. The approval value remains authoritative in DSQL
+   and is not copied into the queue payload. PostgreSQL integration verifies member denial, stale revision
+   409, successful decision, identical retry, and conflicting retry 409
+   (2026-11-29), including rejection when no restorable Checkpoint has been
+   adopted. The standard Scheduler event is delivered through the existing
+   Dispatcher route and causes a fresh attempt. Consuming the persisted decision
+   and restoring the prior checkpoint in the Runtime remains Task 100 item 8.
+6. [x locally] Connect progress and revision-bound Owner/Admin decision controls
+   in Task 101, including safe conflict display and query refresh. Playwright
+   verifies approval submission and hides controls from Members. Runtime
+   checkpoint restoration remains a Task 100 dependency.
 7. [blocked] Verify the full state publication → API read → approval → fenced resume
    flow with the Runtime adapter from Task 100 item 7. Until that adapter is
    available, keep this acceptance task blocked and the feature default-off.

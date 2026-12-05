@@ -1,164 +1,177 @@
-"""Versioned workspace checkpoints bound to an authorized source and attempt.
+"""Bounded, deterministic workspace checkpoints for Runtime handoff."""
 
-Storage, integrity protection, authorization and exclusive leases are supplied
-by the caller. A checkpoint is not a verified result or invocation fence.
-"""
+from __future__ import annotations
 
-import base64
-import binascii
 import hashlib
 import hmac
-import json
+import io
+import os
 import re
-import sqlite3
-from dataclasses import asdict
+import shutil
+import stat
+import tarfile
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
-from .execution import Attempt
-from .proposal import MAX_FILES
-from .source import load_source
-from .workspace import MAX_CHANGED_BYTES, Workspace
+import zstandard
 
-MAX_CHECKPOINT_BYTES = 12 << 20
-
-
-def encode_workspace(attempt: Attempt, workspace: Workspace) -> bytes:
-    """Encode changes; callers must store the result confidentially and durably."""
-    attempt.validate()
-    payload = {
-        "version": 1,
-        "attempt": asdict(attempt),
-        "tree_digest": workspace.tree_digest(),
-        "changes": {
-            path: base64.b64encode(content).decode("ascii")
-            for path, content in sorted(workspace.export_changes().items())
-        },
-    }
-    data = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    if len(data) > MAX_CHECKPOINT_BYTES:
-        raise ValueError("checkpoint too large")
-    return data
+MAX_CHECKPOINT_BYTES = 256 << 20
+MAX_CHECKPOINT_FILES = 100_000
+MAX_CHECKPOINT_PATH_BYTES = 4096
+_COMPRESSED_DIRS = frozenset({".git", ".tmp"})
 
 
-def restore_workspace(attempt: Attempt, source_tar: bytes, data: bytes) -> Workspace:
-    """Restore changes onto the digest-pinned source, validating every write."""
-    attempt.validate()
-    if not isinstance(data, bytes) or len(data) > MAX_CHECKPOINT_BYTES:
-        raise ValueError("invalid checkpoint")
-    try:
-        payload = json.loads(data)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("invalid checkpoint") from exc
-    if (
-        not isinstance(payload, dict)
-        or set(payload) != {"version", "attempt", "tree_digest", "changes"}
-        or type(payload["version"]) is not int
-        or payload["version"] != 1
-        or payload["attempt"] != asdict(attempt)
-        or not isinstance(payload["changes"], dict)
-        or len(payload["changes"]) > MAX_FILES
-        or not isinstance(payload["tree_digest"], str)
-    ):
-        raise ValueError("invalid checkpoint identity or format")
-    workspace = load_source(source_tar, attempt.source_sha256)
-    total = 0
-    for path, encoded in payload["changes"].items():
-        if not isinstance(path, str) or not isinstance(encoded, str):
-            raise ValueError("invalid checkpoint change")
-        try:
-            content = base64.b64decode(encoded, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("invalid checkpoint change") from exc
-        total += len(content)
-        if total > MAX_CHANGED_BYTES:
-            raise ValueError("checkpoint changes too large")
-        workspace.write_file(path, content)
-    digest = payload["tree_digest"]
-    if not re.fullmatch(r"[0-9a-f]{64}", digest) or not hmac.compare_digest(
-        workspace.tree_digest(), digest
-    ):
-        raise ValueError("checkpoint tree digest mismatch")
-    return workspace
+@dataclass(frozen=True)
+class CheckpointArchive:
+    data: bytes
+    sha256: str
 
 
-def checkpoint_digest(data: bytes) -> str:
-    """Return a digest for a trusted storage manifest to bind checkpoint bytes."""
-    return hashlib.sha256(data).hexdigest()
+def create_checkpoint_archive(
+    workspace: Path, *, max_bytes: int = MAX_CHECKPOINT_BYTES
+) -> CheckpointArchive:
+    """Create a deterministic tar.zst snapshot, retaining hidden workflow state.
 
-
-def _attempt_key(attempt: Attempt) -> str:
-    """Derive storage namespace from the complete trusted attempt identity."""
-    attempt.validate()
-    identity = json.dumps(asdict(attempt), sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
-
-
-def _check_stored_identity(attempt: Attempt, data: bytes) -> None:
-    try:
-        payload = json.loads(data)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("invalid checkpoint") from exc
-    if not isinstance(payload, dict) or payload.get("attempt") != asdict(attempt):
-        raise ValueError("checkpoint identity mismatch")
-
-
-class SQLiteCheckpointStore:
-    """Local checkpoint storage with revision checks; caller owns the connection and access control.
-
-    This is not a distributed lease, cancellation fence, or encrypted storage.
+    Git internals and ephemeral temp files are omitted. Symlinks and special
+    files fail closed so a restored archive cannot escape its workspace.
     """
+    root = _workspace_root(workspace)
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        raise ValueError("invalid checkpoint size limit")
 
-    def __init__(self, connection: sqlite3.Connection):
-        self.connection = connection
-        with connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS agent_checkpoints "
-                "(key TEXT PRIMARY KEY, revision INTEGER NOT NULL, data BLOB NOT NULL)"
-            )
+    raw = io.BytesIO()
+    total_bytes = 0
+    count = 0
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as archive:
+        for current, directories, files in os.walk(root, topdown=True, followlinks=False):
+            current_path = Path(current)
+            directories.sort()
+            files.sort()
+            retained: list[str] = []
+            for name in directories:
+                path = current_path / name
+                info = path.lstat()
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                    raise ValueError("unsupported checkpoint entry")
+                if name not in _COMPRESSED_DIRS:
+                    retained.append(name)
+            directories[:] = retained
 
-    def load(self, attempt: Attempt) -> tuple[int, bytes] | None:
-        key = _attempt_key(attempt)
-        row = self.connection.execute(
-            "SELECT revision, data FROM agent_checkpoints WHERE key = ?", (key,)
-        ).fetchone()
-        if row is None:
-            return None
-        data = bytes(row[1])
-        _check_stored_identity(attempt, data)
-        return int(row[0]), data
+            for name in files:
+                path = current_path / name
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("unsupported checkpoint entry")
+                relative = path.relative_to(root).as_posix()
+                if PurePosixPath(relative).parts[0] in _COMPRESSED_DIRS:
+                    continue
+                _validate_archive_path(relative)
+                count += 1
+                total_bytes += info.st_size
+                if count > MAX_CHECKPOINT_FILES or total_bytes > max_bytes:
+                    raise ValueError("checkpoint exceeds its size limit")
+                with path.open("rb") as source:
+                    content = source.read(info.st_size + 1)
+                if len(content) != info.st_size:
+                    raise ValueError("checkpoint changed while being archived")
+                entry = tarfile.TarInfo(relative)
+                entry.size = len(content)
+                entry.mode = 0o755 if info.st_mode & 0o111 else 0o644
+                entry.mtime = 0
+                entry.uid = 0
+                entry.gid = 0
+                entry.uname = ""
+                entry.gname = ""
+                archive.addfile(entry, io.BytesIO(content))
 
-    def save(self, attempt: Attempt, data: bytes, expected_revision: int) -> int:
-        key = _attempt_key(attempt)
-        if (
-            not isinstance(data, bytes)
-            or len(data) > MAX_CHECKPOINT_BYTES
-            or type(expected_revision) is not int
-            or expected_revision < 0
-        ):
-            raise ValueError("invalid checkpoint storage request")
-        _check_stored_identity(attempt, data)
-        with self.connection:
-            if expected_revision == 0:
-                cursor = self.connection.execute(
-                    "INSERT OR IGNORE INTO agent_checkpoints VALUES (?, 1, ?)", (key, data)
-                )
-            else:
-                cursor = self.connection.execute(
-                    "UPDATE agent_checkpoints SET revision = revision + 1, data = ? "
-                    "WHERE key = ? AND revision = ?",
-                    (data, key, expected_revision),
-                )
-            if cursor.rowcount != 1:
-                raise ValueError("checkpoint revision conflict")
-        return expected_revision + 1
+    compressor = zstandard.ZstdCompressor(level=3, write_checksum=True, write_content_size=True)
+    compressed = compressor.compress(raw.getvalue())
+    if len(compressed) > max_bytes:
+        raise ValueError("checkpoint exceeds its size limit")
+    return CheckpointArchive(compressed, hashlib.sha256(compressed).hexdigest())
 
-    def delete(self, attempt: Attempt, expected_revision: int) -> None:
-        key = _attempt_key(attempt)
-        if type(expected_revision) is not int or expected_revision < 1:
-            raise ValueError("invalid checkpoint revision")
-        with self.connection:
-            cursor = self.connection.execute(
-                "DELETE FROM agent_checkpoints WHERE key = ? AND revision = ?",
-                (key, expected_revision),
-            )
-            if cursor.rowcount != 1:
-                raise ValueError("checkpoint revision conflict")
+
+def restore_checkpoint_archive(
+    data: bytes,
+    destination: Path,
+    *,
+    expected_sha256: str,
+    max_bytes: int = MAX_CHECKPOINT_BYTES,
+) -> None:
+    """Verify and safely expand a tar.zst checkpoint into a new directory."""
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        raise ValueError("invalid checkpoint size limit")
+    if (
+        not isinstance(data, bytes)
+        or not data
+        or len(data) > max_bytes
+        or not isinstance(expected_sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256)
+        or not hmac.compare_digest(hashlib.sha256(data).hexdigest(), expected_sha256)
+    ):
+        raise ValueError("invalid checkpoint identity")
+    if not isinstance(destination, Path) or destination.exists() or destination.is_symlink():
+        raise ValueError("checkpoint destination must not exist")
+
+    destination.mkdir(mode=0o700, parents=True)
+    seen: set[str] = set()
+    total_bytes = 0
+    try:
+        max_tar_bytes = max_bytes + MAX_CHECKPOINT_FILES * 512 + 10_240
+        raw = zstandard.ZstdDecompressor(max_window_size=128 << 20).decompress(
+            data, max_output_size=max_tar_bytes
+        )
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+            for entry in archive:
+                if not entry.isfile() or entry.size < 0:
+                    raise ValueError("unsupported checkpoint entry")
+                relative = _validate_archive_path(entry.name)
+                if relative in seen:
+                    raise ValueError("duplicate checkpoint entry")
+                seen.add(relative)
+                total_bytes += entry.size
+                if len(seen) > MAX_CHECKPOINT_FILES or total_bytes > max_bytes:
+                    raise ValueError("checkpoint exceeds its size limit")
+                target = destination.joinpath(*PurePosixPath(relative).parts)
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                source = archive.extractfile(entry)
+                if source is None:
+                    raise ValueError("checkpoint entry is unavailable")
+                remaining = entry.size
+                with source, target.open("xb") as output:
+                    while remaining:
+                        chunk = source.read(min(64 << 10, remaining))
+                        if not chunk:
+                            raise ValueError("truncated checkpoint entry")
+                        output.write(chunk)
+                        remaining -= len(chunk)
+                target.chmod(0o755 if entry.mode & 0o111 else 0o644)
+    except Exception:
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
+
+
+def _workspace_root(workspace: Path) -> Path:
+    if not isinstance(workspace, Path) or workspace.is_symlink():
+        raise ValueError("invalid checkpoint workspace")
+    root = workspace.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("invalid checkpoint workspace")
+    return root
+
+
+def _validate_archive_path(value: str) -> str:
+    try:
+        encoded_size = len(value.encode("utf-8"))
+    except (AttributeError, UnicodeEncodeError) as exc:
+        raise ValueError("invalid checkpoint path") from exc
+    path = PurePosixPath(value)
+    if (
+        not 1 <= encoded_size <= MAX_CHECKPOINT_PATH_BYTES
+        or path.is_absolute()
+        or any(part in ("", ".", "..") for part in value.split("/"))
+        or "\\" in value
+        or "\x00" in value
+    ):
+        raise ValueError("invalid checkpoint path")
+    return value
