@@ -65,6 +65,16 @@ export function TenantsPage() {
                 >
                   Run 一覧 <span aria-hidden="true">→</span>
                 </Link>
+                {result.data.team_management_enabled &&
+                  (tenant.role === 'owner' || tenant.role === 'admin') && (
+                  <Link
+                    className="button button-secondary"
+                    to="/tenants/$tenantId/teams"
+                    params={{ tenantId: tenant.id }}
+                  >
+                    チーム
+                  </Link>
+                )}
                 <Link
                   className="button button-secondary"
                   to="/tenants/$tenantId/runs/new"

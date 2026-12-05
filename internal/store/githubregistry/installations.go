@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/mo3789530/hako/internal/authz"
 	"github.com/mo3789530/hako/internal/domain"
 )
 
@@ -94,11 +95,23 @@ func Get(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, installationI
 }
 
 func List(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID) ([]Installation, error) {
+	return ListVisibleInstallations(ctx, tx, tenantID, "")
+}
+
+// ListVisibleInstallations filters discovery to installations with a current
+// repository grant when a member ID is provided.
+func ListVisibleInstallations(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, member domain.UserID) ([]Installation, error) {
 	if tx == nil || tenantID == "" {
 		return nil, ErrInvalidInstallation
 	}
-	rows, err := tx.Query(ctx, `SELECT tenant_id, installation_id, COALESCE(github_app_id, 0), account_login, status, suspended_at IS NOT NULL, requested_by, requested_at, updated_at
-		FROM tenant_github_installations WHERE tenant_id = $1 ORDER BY requested_at DESC, installation_id`, tenantID)
+	query := `SELECT tenant_id, installation_id, COALESCE(github_app_id, 0), account_login, status, suspended_at IS NOT NULL, requested_by, requested_at, updated_at
+		FROM tenant_github_installations WHERE tenant_id = $1`
+	args := []any{tenantID}
+	if member != "" {
+		query += ` AND installation_id IN (SELECT installation_id FROM (` + authz.RepositoryGrantsSQL + `) AS grants)`
+		args = append(args, member)
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY requested_at DESC, installation_id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list Tenant GitHub installations: %w", err)
 	}

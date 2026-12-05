@@ -8,6 +8,7 @@ import { NewCodingAgentPage } from './pages/NewCodingAgentPage'
 import { RunDetailPage } from './pages/RunDetailPage'
 import { RunsPage } from './pages/RunsPage'
 import { TenantsPage } from './pages/TenantsPage'
+import { RepositoryTeamsPage } from './pages/RepositoryTeamsPage'
 import './style.css'
 
 const rootRoute = createRootRoute({ component: AppLayout })
@@ -39,6 +40,11 @@ const previewRoute = createRoute({
   path: '/tenants/$tenantId/runs/new',
   component: () => <NewCodingAgentPage tenantId={previewRoute.useParams().tenantId} />,
 })
+const teamsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/tenants/$tenantId/teams',
+  component: () => <RepositoryTeamsPage tenantId={teamsRoute.useParams().tenantId} />,
+})
 
 const router = createRouter({
   routeTree: rootRoute.addChildren([
@@ -47,6 +53,7 @@ const router = createRouter({
     runsRoute,
     detailRoute,
     previewRoute,
+    teamsRoute,
   ]),
   defaultNotFoundComponent: () => (
     <section className="empty-state">

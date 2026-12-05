@@ -51,7 +51,7 @@ func listWorkspaceServices(pool transaction.Beginner) echo.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
-			if _, err := workspaces.GetVisible(ctx, tx, tenantID, workspaceID, user.ID, membership.Role); err != nil {
+			if _, err := getWorkspaceForAction(c, tx, membership, workspaceID, authz.RepositoryRead); err != nil {
 				return nil, err
 			}
 			return services.List(ctx, tx, workspaceID)
@@ -61,6 +61,9 @@ func listWorkspaceServices(pool transaction.Beginner) echo.HandlerFunc {
 		}
 		if errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
 			return workspaceNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
 		}
 		if err != nil {
 			return databaseUnavailable(c)
@@ -82,7 +85,7 @@ func getWorkspaceServiceUsage(pool transaction.Beginner) echo.HandlerFunc {
 			if err != nil {
 				return services.ResourceUsage{}, err
 			}
-			if _, err := workspaces.GetVisible(ctx, tx, tenantID, workspaceID, user.ID, membership.Role); err != nil {
+			if _, err := getWorkspaceForAction(c, tx, membership, workspaceID, authz.RepositoryRead); err != nil {
 				return services.ResourceUsage{}, err
 			}
 			return services.ReadResourceUsage(ctx, tx, workspaceID)
@@ -92,6 +95,9 @@ func getWorkspaceServiceUsage(pool transaction.Beginner) echo.HandlerFunc {
 		}
 		if errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
 			return workspaceNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
 		}
 		if err != nil {
 			return databaseUnavailable(c)
@@ -142,7 +148,7 @@ func addWorkspaceService(pool transaction.Beginner) echo.HandlerFunc {
 			if err != nil {
 				return domain.Service{}, err
 			}
-			if _, err := workspaces.GetVisible(ctx, tx, tenantID, workspaceID, user.ID, membership.Role); err != nil {
+			if _, err := getWorkspaceForAction(c, tx, membership, workspaceID, authz.RepositoryRun); err != nil {
 				return domain.Service{}, err
 			}
 			stored, created, err := services.CreateOrGet(ctx, tx, candidate)
@@ -170,6 +176,9 @@ func addWorkspaceService(pool transaction.Beginner) echo.HandlerFunc {
 		}
 		if errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
 			return workspaceNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
 		}
 		if errors.Is(err, services.ErrNameConflict) {
 			return c.JSON(http.StatusConflict, errorResponse{Error: errorBody{Code: "service_name_conflict", Message: "Service name is already used by a different catalog configuration"}})
@@ -227,7 +236,7 @@ func requestWorkspaceServiceAction(pool transaction.Beginner) echo.HandlerFunc {
 			if err != nil {
 				return domain.Service{}, err
 			}
-			if _, err := workspaces.GetVisible(ctx, tx, tenantID, workspaceID, user.ID, membership.Role); err != nil {
+			if _, err := getWorkspaceForAction(c, tx, membership, workspaceID, authz.RepositoryRun); err != nil {
 				return domain.Service{}, err
 			}
 			var service domain.Service
@@ -266,6 +275,9 @@ func requestWorkspaceServiceAction(pool transaction.Beginner) echo.HandlerFunc {
 		}
 		if errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
 			return workspaceNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
 		}
 		if errors.Is(err, services.ErrNotFound) {
 			return c.JSON(http.StatusNotFound, errorResponse{Error: errorBody{Code: "not_found", Message: "Workspace Service not found"}})

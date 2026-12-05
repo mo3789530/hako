@@ -95,7 +95,19 @@ func (g *Gateway) serveArtifact(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "artifact is unavailable", http.StatusNotFound)
 		return
 	}
-	object, err := g.artifacts.reader.Open(r.Context(), grant)
+	deadline := time.Unix(claims.ExpiresAt, 0)
+	downloadCtx, cancel := context.WithDeadline(r.Context(), deadline)
+	defer cancel()
+	// The connection can transfer at most until the authorized ticket expires.
+	// The context also bounds the read from object storage.
+	controller := http.NewResponseController(w)
+	if err := controller.SetWriteDeadline(deadline); err == nil {
+		defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
+	} else if !errors.Is(err, http.ErrNotSupported) {
+		http.Error(w, "artifact is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	object, err := g.artifacts.reader.Open(downloadCtx, grant)
 	if err != nil || object == nil {
 		http.Error(w, "artifact is unavailable", http.StatusNotFound)
 		return

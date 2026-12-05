@@ -1008,6 +1008,7 @@ resource "aws_lambda_function" "api" {
       HAKO_CODING_AGENT_RUNS_ENABLED                    = tostring(var.enable_coding_agent_run_creation)
       HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED            = tostring(var.enable_webhook_workload_triggers)
       HAKO_GITHUB_APP_MANAGEMENT_ENABLED                = tostring(var.enable_webhook_workload_triggers)
+      HAKO_REPOSITORY_AUTHORIZATION_ENABLED             = tostring(var.enable_repository_authorization)
       HAKO_GITHUB_WEBHOOK_SECRET_ARN                    = var.github_webhook_secret_arn
       HAKO_TENANT_GITHUB_WEBHOOK_ENABLED                = tostring(var.tenant_github_webhook_enabled)
       HAKO_GITHUB_APP_SLUG                              = var.github_app_setup_enabled ? var.github_app_slug : ""
@@ -1072,6 +1073,7 @@ resource "aws_lambda_function" "api_image" {
       HAKO_CODING_AGENT_RUNS_ENABLED                    = tostring(var.enable_coding_agent_run_creation)
       HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED            = tostring(var.enable_webhook_workload_triggers)
       HAKO_GITHUB_APP_MANAGEMENT_ENABLED                = tostring(var.enable_webhook_workload_triggers)
+      HAKO_REPOSITORY_AUTHORIZATION_ENABLED             = tostring(var.enable_repository_authorization)
       HAKO_API_HTTP_MODE                                = "true"
       HAKO_GITHUB_WEBHOOK_SECRET_ARN                    = var.github_webhook_secret_arn
       HAKO_TENANT_GITHUB_WEBHOOK_ENABLED                = tostring(var.tenant_github_webhook_enabled)

@@ -65,6 +65,7 @@ type AgentProposalPublicationSubmitter interface {
 }
 
 type WorkspaceCreateConfig struct {
+	RepositoryAuthorizationEnabled            bool
 	Region                                    string
 	RequiredCapabilities                      []string
 	RuntimeClass                              string
@@ -234,16 +235,16 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	}
 	if workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver != nil {
 		e.POST("/v1/internal/resource-planes/:resource_plane_id/workspace-sessions/active",
-			getActiveWorkspaceSession(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver))
+			getActiveWorkspaceSession(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver, workspaceConfig.RepositoryAuthorizationEnabled))
 		e.POST("/v1/internal/resource-planes/:resource_plane_id/workspace-ports/authorize",
-			authorizeResourcePlaneWorkspacePort(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver))
+			authorizeResourcePlaneWorkspacePort(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver, workspaceConfig.RepositoryAuthorizationEnabled))
 		e.POST("/v1/internal/resource-planes/:resource_plane_id/workload-artifacts/:artifact_id/access",
-			resolveResourcePlaneWorkloadArtifact(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver))
+			resolveResourcePlaneWorkloadArtifact(pool, workspaceConfig.ResourcePlaneWorkspaceSessionKeyResolver, workspaceConfig.RepositoryAuthorizationEnabled))
 	}
 	if setupVerifier != nil || workspaceConfig.TenantGitHubSetupResolver != nil {
 		e.GET("/v1/integrations/github/setup/callback", completeGitHubInstallationSetup(pool, setupVerifier, workspaceConfig.TenantGitHubSetupResolver))
 	}
-	protected := e.Group("", CognitoMiddleware(verifier))
+	protected := e.Group("", CognitoMiddleware(verifier), repositoryAuthorization(workspaceConfig.RepositoryAuthorizationEnabled))
 	if workspaceConfig.GitHubAppManagementEnabled {
 		repositoryMembersPath := "/v1/tenants/:tenant_id/github/installations/:installation_id/repositories/:repository_id/members"
 		protected.GET(repositoryMembersPath, repositoryMembers(pool, http.MethodGet),
@@ -302,7 +303,11 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	protected.POST("/v1/tenants/:tenant_id/model-credentials/:provider/disable", disableModelCredential(pool),
 		RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
 	protected.GET("/v1/health", health, RequireScopes(auth.HakoAPIScope))
-	protected.GET("/v1/tenants", listMyTenants(pool), RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool))
+	protected.GET("/v1/tenants", listMyTenants(pool, workspaceConfig.GitHubAppManagementEnabled), RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool))
+	if workspaceConfig.GitHubAppManagementEnabled {
+		teams := protected.Group("/v1/tenants/:tenant_id/teams", RequireScopes(auth.HakoAPIScope), HakoUserMiddleware(pool), TenantMembershipMiddleware(pool))
+		registerRepositoryTeamRoutes(teams, pool)
+	}
 	protected.GET("/v1/service-catalog", listServiceCatalog, RequireScopes(auth.HakoAPIScope))
 	protected.GET("/v1/tenants/:tenant_id/membership", tenantMembership,
 		RequireScopes(auth.HakoAPIScope),
@@ -427,7 +432,7 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	return e
 }
 
-func listMyTenants(pool transaction.Beginner) echo.HandlerFunc {
+func listMyTenants(pool transaction.Beginner, teamManagementEnabled bool) echo.HandlerFunc {
 	type tenantEntry struct {
 		ID   domain.TenantID   `json:"id"`
 		Name string            `json:"name"`
@@ -462,7 +467,8 @@ func listMyTenants(pool transaction.Beginner) echo.HandlerFunc {
 		if err != nil {
 			return databaseUnavailable(c)
 		}
-		return c.JSON(http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset})
+		return c.JSON(http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset,
+			"team_management_enabled": teamManagementEnabled})
 	}
 }
 
@@ -519,6 +525,9 @@ func createWorkloadRun(pool transaction.Beginner, config WorkspaceCreateConfig) 
 			if _, err := authz.RequireTenantMembership(ctx, tx, user.ID, tenantID); err != nil {
 				return domain.WorkloadRun{}, err
 			}
+			if err := requireCodingAgentRepository(c, tx, user.ID, workloadRepositoryKey(run)); err != nil {
+				return domain.WorkloadRun{}, err
+			}
 			stored, created, err := workloads.CreateOrGet(ctx, tx, run)
 			if err != nil || !created {
 				return stored, err
@@ -546,6 +555,12 @@ func createWorkloadRun(pool transaction.Beginner, config WorkspaceCreateConfig) 
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) {
 			return tenantNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryAccessDenied) {
+			return tenantNotFound(c)
+		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
 		}
 		if errors.Is(err, workloads.ErrRepositoryInactive) {
 			return c.JSON(http.StatusNotFound, errorResponse{Error: errorBody{Code: "repository_not_found", Message: "GitHub Repository is not active for this Tenant"}})
@@ -600,7 +615,13 @@ func listWorkloadRuns(pool transaction.Beginner) echo.HandlerFunc {
 			if membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin {
 				requestedBy = user.ID
 			}
-			items, total, err := workloads.ListByKind(ctx, tx, tenantID, requestedBy, kind, limit, offset)
+			var items []domain.WorkloadRun
+			var total int64
+			if repositoryAuthorizationEnabled(c) && membership.Role == domain.TenantRoleMember {
+				items, total, err = workloads.ListRepositoryVisibleByKind(ctx, tx, tenantID, user.ID, kind, limit, offset)
+			} else {
+				items, total, err = workloads.ListByKind(ctx, tx, tenantID, requestedBy, kind, limit, offset)
+			}
 			return workloadRunListResponse{Items: items, Total: total, Limit: limit, Offset: offset}, err
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) {
@@ -632,6 +653,9 @@ func getWorkloadRun(pool transaction.Beginner) echo.HandlerFunc {
 			}
 			if membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin && stored.RequestedBy != user.ID {
 				return domain.WorkloadRun{}, workloads.ErrNotFound
+			}
+			if err := checkWorkloadRepository(ctx, tx, membership, stored, authz.RepositoryRead, repositoryAuthorizationEnabled(c)); err != nil {
+				return domain.WorkloadRun{}, err
 			}
 			artifacts, err := workloads.ListArtifacts(ctx, tx, tenantID, runID)
 			if err != nil {
@@ -681,6 +705,9 @@ func cancelWorkloadRun(pool transaction.Beginner) echo.HandlerFunc {
 			if membership.Role != domain.TenantRoleOwner && membership.Role != domain.TenantRoleAdmin && before.RequestedBy != user.ID {
 				return domain.WorkloadRun{}, workloads.ErrNotFound
 			}
+			if err := checkWorkloadRepository(ctx, tx, membership, before, authz.RepositoryRun, repositoryAuthorizationEnabled(c)); err != nil {
+				return domain.WorkloadRun{}, err
+			}
 			after, err := workloads.RequestCancel(ctx, tx, tenantID, runID, now)
 			if err != nil {
 				return domain.WorkloadRun{}, err
@@ -703,6 +730,9 @@ func cancelWorkloadRun(pool transaction.Beginner) echo.HandlerFunc {
 		if errors.Is(err, workloads.ErrNotFound) {
 			return c.JSON(http.StatusNotFound, errorResponse{Error: errorBody{Code: "not_found", Message: "Workload Run not found"}})
 		}
+		if errors.Is(err, authz.ErrRepositoryActionDenied) {
+			return repositoryActionForbidden(c)
+		}
 		if errors.Is(err, workloads.ErrTransitionConflict) {
 			return c.JSON(http.StatusConflict, errorResponse{Error: errorBody{Code: "state_conflict", Message: "Workload Run changed while cancellation was requested"}})
 		}
@@ -721,10 +751,11 @@ func listGitHubInstallations(pool transaction.Beginner) echo.HandlerFunc {
 		}
 		tenantID := domain.TenantID(strings.TrimSpace(c.Param("tenant_id")))
 		installations, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) ([]githubregistry.Installation, error) {
-			if _, err := authz.RequireTenantRole(ctx, tx, user.ID, tenantID, domain.TenantRoleOwner, domain.TenantRoleAdmin); err != nil {
+			member, err := repositoryDiscoveryMember(c, tx, user.ID, tenantID)
+			if err != nil {
 				return nil, err
 			}
-			return githubregistry.List(ctx, tx, tenantID)
+			return githubregistry.ListVisibleInstallations(ctx, tx, tenantID, member)
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) {
 			return tenantNotFound(c)
@@ -819,10 +850,11 @@ func listGitHubRepositories(pool transaction.Beginner) echo.HandlerFunc {
 			return invalidGitHubInstallationRequest(c)
 		}
 		repositories, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) ([]githubregistry.Repository, error) {
-			if _, err := authz.RequireTenantRole(ctx, tx, user.ID, tenantID, domain.TenantRoleOwner, domain.TenantRoleAdmin); err != nil {
+			member, err := repositoryDiscoveryMember(c, tx, user.ID, tenantID)
+			if err != nil {
 				return nil, err
 			}
-			return githubregistry.ListRepositories(ctx, tx, tenantID, installationID)
+			return githubregistry.ListVisibleRepositories(ctx, tx, tenantID, installationID, member)
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) {
 			return tenantNotFound(c)
@@ -1043,7 +1075,7 @@ func configureGitHubRepositoryPreview(pool transaction.Beginner) echo.HandlerFun
 
 func listGitHubRepositoryPreviews(pool transaction.Beginner) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		_, ok := HakoUserFromContext(c)
+		user, ok := HakoUserFromContext(c)
 		if !ok || pool == nil {
 			return databaseUnavailable(c)
 		}
@@ -1062,6 +1094,15 @@ func listGitHubRepositoryPreviews(pool transaction.Beginner) echo.HandlerFunc {
 			return c.JSON(http.StatusBadRequest, errorResponse{Error: errorBody{Code: "invalid_repository", Message: "Valid Tenant, Installation, and Repository IDs are required"}})
 		}
 		items, err := transaction.Within(c.Request().Context(), pool, transaction.DefaultPolicy(), func(ctx context.Context, tx pgx.Tx) ([]previewstore.RepositoryPreview, error) {
+			if repositoryAuthorizationEnabled(c) {
+				key := authz.RepositoryKey{TenantID: tenantID, InstallationID: installationID, RepositoryID: repositoryID}
+				if err := authz.RequireRepositoryAction(ctx, tx, user.ID, key, authz.RepositoryRead); err != nil {
+					if errors.Is(err, authz.ErrRepositoryAccessDenied) {
+						return nil, githubregistry.ErrRepositoryNotFound
+					}
+					return nil, err
+				}
+			}
 			var registered bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (
 				SELECT 1 FROM tenant_github_repositories r
@@ -1449,7 +1490,7 @@ func listWorkspaces(pool transaction.Beginner) echo.HandlerFunc {
 			if err != nil {
 				return workspaces.ListResult{}, err
 			}
-			return workspaces.ListVisible(ctx, tx, tenantID, user.ID, membership.Role, limit, offset)
+			return workspaces.ListRepositoryVisible(ctx, tx, tenantID, user.ID, membership.Role, limit, offset, repositoryAuthorizationEnabled(c))
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) || errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
 			return tenantNotFound(c)
@@ -1497,12 +1538,12 @@ func getWorkspace(pool transaction.Beginner) echo.HandlerFunc {
 			if err != nil {
 				return workspaces.View{}, err
 			}
-			return workspaces.GetVisible(ctx, tx, tenantID, workspaceID, user.ID, membership.Role)
+			return getWorkspaceForAction(c, tx, membership, workspaceID, authz.RepositoryRead)
 		})
 		if errors.Is(err, authz.ErrTenantAccessDenied) {
 			return tenantNotFound(c)
 		}
-		if errors.Is(err, workspaces.ErrWorkspaceAccessDenied) {
+		if errors.Is(err, workspaces.ErrWorkspaceAccessDenied) || errors.Is(err, authz.ErrRepositoryAccessDenied) {
 			return workspaceNotFound(c)
 		}
 		if err != nil {

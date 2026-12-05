@@ -21,12 +21,13 @@ var ErrWorkspaceActionConflict = errors.New("Workspace action conflicts with its
 var ErrWorkspaceOperationInProgress = errors.New("Workspace already has an operation in progress")
 
 type ActionInput struct {
-	TenantID       domain.TenantID
-	WorkspaceID    domain.WorkspaceID
-	UserID         domain.UserID
-	Action         domain.OperationType
-	IdempotencyKey string
-	CorrelationID  string
+	EnforceRepositoryAccess bool
+	TenantID                domain.TenantID
+	WorkspaceID             domain.WorkspaceID
+	UserID                  domain.UserID
+	Action                  domain.OperationType
+	IdempotencyKey          string
+	CorrelationID           string
 }
 
 type ActionResult struct {
@@ -83,6 +84,11 @@ func RequestAction(ctx context.Context, pool transaction.Beginner, input ActionI
 		view, err := GetVisible(ctx, tx, input.TenantID, input.WorkspaceID, input.UserID, membership.Role)
 		if err != nil {
 			return ActionResult{}, err
+		}
+		if input.EnforceRepositoryAccess && membership.Role == domain.TenantRoleMember {
+			if err := CheckRepositoryAction(ctx, tx, input.UserID, view.Workspace, authz.RepositoryRun); err != nil {
+				return ActionResult{}, err
+			}
 		}
 		existing, found, err := operations.GetByIdempotencyKey(ctx, tx, input.TenantID, input.IdempotencyKey)
 		if err != nil {

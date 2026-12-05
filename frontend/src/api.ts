@@ -47,10 +47,18 @@ export async function postAPI<T>(
   return requestAPI<T>(path, undefined, 'POST', body, idempotencyKey)
 }
 
+export async function updateAPI(
+  path: string,
+  method: 'PUT' | 'DELETE',
+  body?: unknown,
+): Promise<void> {
+  await requestAPI(path, undefined, method, body)
+}
+
 async function requestAPI<T>(
   path: string,
   signal: AbortSignal | undefined,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   body?: unknown,
   idempotencyKey?: string,
 ): Promise<T> {
@@ -85,5 +93,6 @@ async function requestAPI<T>(
     }
     throw new APIError(response.status, code)
   }
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }

@@ -183,6 +183,9 @@ func ProcessInstallationLifecycleDeliveryForIntegration(ctx context.Context, tx 
 				if _, err := tx.Exec(ctx, `DELETE FROM tenant_repository_members WHERE tenant_id = $1 AND installation_id = $2`, tenantID, event.InstallationID); err != nil {
 					return false, fmt.Errorf("remove repository grants: %w", err)
 				}
+				if _, err := tx.Exec(ctx, `DELETE FROM tenant_repository_team_grants WHERE tenant_id = $1 AND installation_id = $2`, tenantID, event.InstallationID); err != nil {
+					return false, fmt.Errorf("remove repository team grants: %w", err)
+				}
 				if _, err := tx.Exec(ctx, `DELETE FROM tenant_github_repositories WHERE tenant_id = $1 AND installation_id = $2`, tenantID, event.InstallationID); err != nil {
 					return false, fmt.Errorf("remove repositories for deleted GitHub Installation: %w", err)
 				}
