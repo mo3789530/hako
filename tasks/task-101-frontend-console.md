@@ -5,9 +5,9 @@ Task 100 の Web UI 実装。初回の対象は Coding Agent の実行一覧・�
 Status: Local implementation complete. FE-01–FE-10 are implemented and locally
 verified. Pages are split by route, Tailwind CSS provides the shared responsive
 UI system, and Oxlint/Oxfmt run in CI. Staging Cognito/API delivery and
-production tenant-isolation acceptance remain external gates. The Spec Kit
-Runtime resume path remains a Task 100 dependency; its capability stays
-disabled until that path is connected.
+production tenant-isolation acceptance remain external gates. The local
+Spec Kit snapshot/checkpoint resume path is connected through Task 100; the
+Spec Kit capability remains disabled until managed-runtime staging acceptance.
 
 Final local verification on 2026-12-01 passed: OpenAPI type-generation check,
 Oxlint, Oxfmt check, TypeScript 7/Vite production build, Bun unit tests, and all
@@ -29,7 +29,7 @@ React + TypeScript 7 + Vite の SPA。Bun をパッケージマネージャー�
 | FE-04 | implemented locally | 既存 Run 一覧・詳細・成果物メタデータを接続し、サーバー側 Agent 絞り込みと実行中の定期取得を追加。PostgreSQL/API 統合テストで種別別件数・不正種別・テナント分離を確認し、mock E2E でテナント切替と成果物表示を確認。実 Cognito を含む統合検証は未完了。 | FE-03 |
 | FE-05 | complete | GitHub Installation と Factory 有効 Repository の選択、Task入力、Direct 既定値、Spec Kit 工程と YAML コピーを実装。API は Owner/Admin 権限を維持。Playwright で対象Repositoryの絞り込み・入力・コピー・直接URLを確認。 | FE-02 |
 | FE-06 | implemented locally | Owner/Admin 専用の `GET /coding-agent/capabilities` と `POST /coding-agent/runs` を追加。実行フラグ、Factory/モデル/GitHub Integration の有効性、固定の実行可能組合せをサーバーで検証し、Run・Web task・監査記録・Outbox を同一トランザクションで作成。`Idempotency-Key` の再送と内容衝突を検証。UI はサーバーが有効と返した場合だけ作成し Run 詳細へ遷移。Capabilities・Direct Run作成・IdempotencyのPostgreSQL統合テストを2026-11-29に実行して通過。Playwright E2E 19件、Go全体テスト、型生成、frontend build/unit testも通過。実環境配信は未完了。 | FE-03, FE-05、Task 100 item 10 |
-| FE-07 | implemented locally | Task 102 `GET R/subprocess` とOwner/Admin専用承認Decision API/OpenAPI型を実装し、Run可視性・no-store・snapshot digest/fencing・公開参照除外・stale revision・冪等性をPostgreSQL統合テストで確認。Run詳細に工程・状態・承認概要・成果物メタデータとOwner/Admin限定の承認/却下操作を接続し、成功時にRun/Subprocess表示を再取得。Playwrightで承認revision送信とMemberへの操作非表示を確認。Decision APIはDBに承認決定を記録し、標準Scheduler Outboxへ次Attempt作成を通知。Runtimeによる保存済みWorkflow/Checkpointと決定の復元・再開はTask 100 item 8に残るため、Spec Kit実行Capabilityはdefault-off。 | Task 100 items 7–9、Task 102 |
+| FE-07 | implemented locally | Task 102 `GET R/subprocess` とOwner/Admin専用承認Decision API/OpenAPI型を実装し、Run可視性・no-store・snapshot digest/fencing・公開参照除外・stale revision・冪等性をPostgreSQL統合テストで確認。Run詳細に工程・状態・承認概要・成果物メタデータとOwner/Admin限定の承認/却下操作を接続し、成功時にRun/Subprocess表示を再取得。Playwrightで承認revision送信とMemberへの操作非表示を確認。Decision APIはDBに承認決定を記録し、標準Scheduler Outboxへ次Attempt作成を通知。Task 100のローカルRuntime resume接続は完了。Spec Kit実行Capabilityはmanaged-runtime staging受け入れまでdefault-off。 | Task 100 items 7–9、Task 102 |
 | FE-08 | implemented locally | CI に Bun の型チェック・ビルド、単体テスト、Playwright を追加。mock API で Run 閲覧・403/404/409・ローカルログアウト、直リンクと設定コピー、サーバーが許可した構成での Run 作成、artifact downloadとdigest mismatch、承認操作のOwner表示・Member非表示を検証。2026-11-29 に `go test ./...`、API 型生成チェック、frontend build/unit test、Playwright E2E 19件、Capabilities/Web Run作成のPostgreSQL統合テストを通過。ステージング配信と実環境でのテナント分離検証は外部環境がなく未完了。 | FE-03〜07、Task 103 |
 | FE-09 | implemented locally | 閲覧用 Kanban と一覧切替、ページ範囲、状態分類、Repository ID と詳細へのリンクを追加。Run 詳細からキャンセルAPIとartifact ticket→Resource Plane Gateway downloadを接続し、サイズ/SHA-256検証後に保存。成功・digest mismatchのPlaywright E2Eを追加。Gateway origin mapは信頼済みTerraform設定が必要でAWS配備は未検証。承認待ちはAPI-07に依存。 | FE-04、API-07、Task 103 |
 | FE-10 | implemented locally | テナント、Run一覧/Kanban、Run詳細、新規Run、認証Callbackをページ単位のファイルに分割。Tailwind CSS 4のresponsive UI基盤と共通コンポーネントクラスを導入し、一覧・詳細・承認待ち・成果物・Run作成フォームを再設計。oxlintをReact/TypeScript correctness lintとして、oxfmtを整形とCI checkとして追加。TypeScript 7 build、OpenAPI生成差分、Bun unit、Playwright 19件、lint/format checkが通過。 | FE-01〜FE-09 |
@@ -43,7 +43,7 @@ Workspace、Runner、管理設定は別フェーズで要件を整理する。
 ## 残っている実行ゲート
 
 - Cognito 実クライアント callback/token refresh/logout と API same-origin 配信設定は、許可済みステージング環境がないため未検証。CI は mock OIDC/API での回帰確認。
-- Spec Kit状態の読み取り、Owner/Admin限定の承認操作、Decision APIは実装済み。RuntimeのCheckpoint/decision復元は未接続で、Spec Kit capabilityは引き続きdefault-off。
+- Spec Kit状態の読み取り、Owner/Admin限定の承認操作、Decision API、ローカルRuntimeのCheckpoint/decision復元は実装済み。Spec Kit capabilityはmanaged-runtime staging受け入れまでdefault-off。
 - Console 利用 API は `frontend/openapi.yaml` を正本にTypeScript型を生成し、CIで生成差分を検査。OpenAPIは全Control Plane routeを網羅していない。
 
 ## API インターフェース

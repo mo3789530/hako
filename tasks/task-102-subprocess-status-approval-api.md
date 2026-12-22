@@ -1,18 +1,18 @@
 # Task 102 — Subprocess Status and Approval API
 
 Status: Local implementation complete. Live Resource Plane deployment and Task 100 AgentCore acceptance remain blocked on AWS staging. Parent: Task 100 items 7–10 and Task 101 FE-07.
-Priority: P1. Snapshot contract, immutable stores, DSQL fenced adoption, and a
-read-only authenticated status endpoint are implemented. Runtime snapshot
-publication and approval/resume remain gated on the Task 100 Runtime producer
-and checkpoint handoff.
+Priority: P1. Snapshot contract, immutable stores, DSQL fenced adoption, the
+read-only authenticated status endpoint, and local Runtime snapshot/checkpoint
+handoff plus approval-backed resume are implemented. Live Resource Plane
+deployment and AgentCore staging acceptance remain open.
 
 Snapshot contract and immutable storage are locally implemented and verified
 with Go tests (2026-11-29). The authenticated status reader checks the
 DSQL-adopted reference against the immutable snapshot and current Run pins,
 then omits storage refs. Its PostgreSQL integration test covers owner/requester
 visibility and public response redaction. Owner/Admin decision API and UI
-controls are implemented; full state publication and checkpoint-backed Runtime
-resume remain gated on Task 100 item 8.
+controls are implemented. Task 100's local Worker→handoff→fenced adoption→new
+Attempt resume path is connected; deployed acceptance remains a staging gate.
 
 ## Goal
 

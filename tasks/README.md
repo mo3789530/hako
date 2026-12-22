@@ -4,11 +4,11 @@
 
 ## 現在の着手候補
 
-- [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Consoleをページ単位で構成し、Tailwind CSS、Oxlint、Oxfmtを追加。Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューとDirect Run作成、artifact downloadをローカル実装。OpenAPI型生成、CI、19件のmock E2Eを追加。実Cognito/staging、Spec Kit承認/再開APIはタスク本文の外部ゲートと依存を参照。
+- [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Consoleをページ単位で構成し、Tailwind CSS、Oxlint、Oxfmtを追加。Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューとDirect Run作成、artifact downloadをローカル実装。OpenAPI型生成、CI、19件のmock E2Eを追加。実Cognito/staging受け入れは残る。Spec Kitの承認・再開UI/APIとローカルRuntime接続は実装済みだが、managed-runtime staging受け入れまで実行Capabilityはdefault-off。
 
-- [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながら、Spec Kit と Checkpoint 復元を段階的に追加する。Workloadの承認待ち状態・再キュー遷移を追加済み。AgentCore Invocation/Worker handoffはローカル実装中、実Runtime受け入れのみAWS待ち。
+- [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながらSpec KitとCheckpoint復元を追加。Worker handoff・承認後の新Attempt resumeまでローカル接続済み。GitHub Actions reusable Actionの認証契約/実装とAgentCore staging受け入れが残る。
 
-- [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-bound snapshot/S3・Filesystem・Memory store、immutable object保存後にDSQL fencing/outbox採用するSnapshot Adopter、認証済みGET状態API、Owner/Admin承認Decision API、OpenAPI型、進捗/承認UIをローカル実装。Decisionは標準Scheduler Outbox経由で新Attemptを作成する。AWS Emulator・PostgreSQL認可/redaction/adoption/decision統合テストとPlaywright E2Eを追加。Runtime snapshot producer/checkpoint復元と承認決定を使った実Workflow resumeはTask 100のRuntime接続待ち。
+- [Task 102 — Subprocess Status and Approval API](task-102-subprocess-status-approval-api.md): attempt-bound snapshot/S3・Filesystem・Memory store、immutable object保存後にDSQL fencing/outbox採用するSnapshot Adopter、認証済みGET状態API、Owner/Admin承認Decision API、OpenAPI型、進捗/承認UIをローカル実装。Decisionは標準Scheduler Outbox経由で新Attemptを作成する。ローカルRuntime snapshot producer/checkpoint復元/承認resume接続済み。AWS配備とstaging受け入れが残る。
 - [Task 103 — Web Console Workload Artifact Download](task-103-web-artifact-download.md): Control Plane設定origin→短期ticket→Resource Plane Gatewayのブラウザー配信、厳密なCORS、size/SHA-256検証、OpenAPI/UI/E2Eをローカル実装済み。AWSのSecret/origin/bucket/allowed-origin設定と実配信は未検証。
 
 - [AWS Emulator integration tests](../docs/aws-emulator-tests.md): バージョン固定の公式AWS Emulatorで、S3 Checkpoint・Subprocess Snapshot、SQS結果Publisher、Secrets Manager adapterをローカルとCIで検証する任意ターゲット`make test-aws-emulator`を追加。2026-11-29に4テスト全件の通過を確認。IAM/実行基盤のAWS受入の代替ではない。
