@@ -103,7 +103,11 @@ func run(ctx context.Context, getenv func(string) string, output io.Writer) erro
 	if err != nil {
 		return errors.New("configure local Workspace operation API")
 	}
-	listener, err := listenPrivateSocket(socketPath)
+	socketGroupID, err := controllerSocketGroupID(strings.TrimSpace(getenv("HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET_GID")))
+	if err != nil {
+		return err
+	}
+	listener, err := listenPrivateSocketWithGroup(socketPath, socketGroupID)
 	if err != nil {
 		return errors.New("listen on local Workspace controller socket")
 	}
@@ -146,6 +150,17 @@ func run(ctx context.Context, getenv func(string) string, output io.Writer) erro
 		return errors.New("shutdown local Workspace operation API")
 	}
 	return nil
+}
+
+func controllerSocketGroupID(raw string) (int, error) {
+	if raw == "" {
+		return -1, nil
+	}
+	groupID, err := strconv.Atoi(raw)
+	if err != nil || groupID < 0 {
+		return -1, errors.New("HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET_GID must be a non-negative integer")
+	}
+	return groupID, nil
 }
 
 func reconcileReportFor(result workspaceruntime.LocalReconcileResult) reconcileReport {
