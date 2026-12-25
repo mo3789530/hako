@@ -1,0 +1,484 @@
+---
+- name: Accept supported CentOS and Ubuntu releases
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ansible_distribution in ['CentOS', 'CentOS Stream'] and
+         (ansible_distribution_major_version | int) >= 9) or
+        (ansible_distribution == 'Ubuntu' and
+         (ansible_distribution_major_version | int) >= 22)
+    fail_msg: >-
+      This role supports CentOS Stream 9+ and Ubuntu 22.04+. Detected
+      {{ ansible_distribution }} {{ ansible_distribution_version }}.
+
+- name: Require a Cloud Hypervisor-compatible host kernel
+  ansible.builtin.assert:
+    that:
+      - ansible_kernel is version('6.8', '>=')
+    fail_msg: >-
+      Cloud Hypervisor requires Linux 6.8 or newer for its required KVM
+      functionality. Boot this VM into a supported kernel before continuing.
+
+- name: Refresh Ubuntu package metadata
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_distribution == 'Ubuntu'
+
+- name: Install host tools required by local Workspace storage and KVM device setup
+  ansible.builtin.package:
+    name:
+      - e2fsprogs
+      - util-linux
+      - kmod
+      - acl
+    state: present
+
+- name: Install Ubuntu udev tools
+  ansible.builtin.package:
+    name: udev
+    state: present
+  when: ansible_distribution == 'Ubuntu'
+
+- name: Install CentOS udev and KVM modules
+  ansible.builtin.package:
+    name:
+      - systemd-udev
+      - kernel-modules
+    state: present
+  when: ansible_distribution in ['CentOS', 'CentOS Stream']
+
+- name: Create persistent journal storage
+  ansible.builtin.file:
+    path: /var/log/journal
+    state: directory
+    owner: root
+    group: systemd-journal
+    mode: "2755"
+
+- name: Create the journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Set bounded persistent journal retention
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/00-hako-retention.conf
+    content: |
+      [Journal]
+      Storage=persistent
+      Compress=yes
+      SystemMaxUse={{ hako_journal_max_use }}
+      SystemKeepFree={{ hako_journal_keep_free }}
+      SystemMaxFileSize=128M
+      MaxRetentionSec={{ hako_journal_retention }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: hako_journald_config
+
+- name: Restart journald after retention changes
+  ansible.builtin.systemd:
+    name: systemd-journald
+    state: restarted
+  when: hako_journald_config.changed
+
+- name: Remove journal entries older than the selected retention
+  ansible.builtin.command:
+    argv:
+      - journalctl
+      - --vacuum-time={{ (hako_journal_retention | regex_replace('day$', 'd')) }}
+  register: hako_journal_vacuum
+  changed_when: "'Vacuuming done' in hako_journal_vacuum.stdout"
+  when: hako_journald_config.changed
+
+- name: Read the x86 KVM vendor module name
+  ansible.builtin.command:
+    argv:
+      - awk
+      - -F:
+      - '/^vendor_id/ {gsub(/^[ \t]+/, "", $2); print $2; exit}'
+      - /proc/cpuinfo
+  register: hako_cpu_vendor
+  changed_when: false
+  when: ansible_architecture == 'x86_64'
+
+- name: Select host KVM modules
+  ansible.builtin.set_fact:
+    hako_kvm_modules: >-
+      {{ ['kvm'] +
+         (['kvm_intel'] if (hako_cpu_vendor.stdout | default('')) == 'GenuineIntel' else
+          ['kvm_amd'] if (hako_cpu_vendor.stdout | default('')) == 'AuthenticAMD' else []) }}
+
+- name: Refuse unsupported x86 virtualization vendors
+  ansible.builtin.assert:
+    that:
+      - hako_kvm_modules | length == 2
+    fail_msg: KVM can only be prepared on supported Intel or AMD x86 CPUs.
+  when: ansible_architecture == 'x86_64'
+
+- name: Load KVM kernel modules now
+  ansible.builtin.command:
+    argv: [modprobe, "{{ item }}"]
+  loop: "{{ hako_kvm_modules }}"
+  register: hako_kvm_modprobe
+  changed_when: false
+  failed_when: false
+
+- name: Require KVM modules to load inside this VM
+  ansible.builtin.assert:
+    that:
+      - hako_kvm_modprobe.results | map(attribute='rc') | select('equalto', 0) | list | length == hako_kvm_modules | length
+    fail_msg: >-
+      The guest kernel cannot load KVM. Enable nested virtualization and expose
+      KVM from the outer hypervisor before running this playbook.
+
+- name: Persist the required KVM modules across reboots
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/hako-kvm.conf
+    content: "{{ hako_kvm_modules | join('\n') }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the KVM access group
+  ansible.builtin.group:
+    name: "{{ hako_kvm_group }}"
+    system: true
+    state: present
+
+- name: Create Hako service groups
+  ansible.builtin.group:
+    name: "{{ item }}"
+    system: true
+    state: present
+  loop:
+    - "{{ hako_app_group }}"
+    - "{{ hako_workspace_group }}"
+    - "{{ hako_workspace_worker_group }}"
+
+- name: Create the Hako application account without KVM membership
+  ansible.builtin.user:
+    name: "{{ hako_app_user }}"
+    group: "{{ hako_app_group }}"
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Create the local Workspace runtime account with KVM membership
+  ansible.builtin.user:
+    name: "{{ hako_workspace_user }}"
+    group: "{{ hako_workspace_group }}"
+    groups:
+      - "{{ hako_kvm_group }}"
+    append: true
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Create the local Workspace database worker without KVM membership
+  ansible.builtin.user:
+    name: "{{ hako_workspace_worker_user }}"
+    group: "{{ hako_workspace_worker_group }}"
+    groups:
+      - "{{ hako_workspace_group }}"
+    append: true
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Install a least-privilege KVM device rule
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/70-hako-kvm.rules
+    content: |
+      KERNEL=="kvm", GROUP="{{ hako_kvm_group }}", MODE="0660"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Reload udev rules
+  ansible.builtin.command:
+    argv: [udevadm, control, --reload-rules]
+  changed_when: false
+
+- name: Apply KVM device udev rule
+  ansible.builtin.command:
+    argv: [udevadm, trigger, --sysname-match=kvm]
+  changed_when: false
+
+- name: Inspect the KVM device
+  ansible.builtin.stat:
+    path: /dev/kvm
+  register: hako_kvm_device
+
+- name: Require a restricted KVM device exposed to this VM
+  ansible.builtin.assert:
+    that:
+      - hako_kvm_device.stat.exists
+      - hako_kvm_device.stat.ischr
+      - hako_kvm_device.stat.owner == 'root'
+      - hako_kvm_device.stat.group == hako_kvm_group
+      - hako_kvm_device.stat.mode[-3:] == '660'
+    fail_msg: >-
+      /dev/kvm is unavailable or has unsafe ownership. Enable nested
+      virtualization in the outer hypervisor and expose /dev/kvm to this VM.
+      The role does not change the outer hypervisor configuration.
+
+- name: Check KVM access as the Workspace runtime account
+  ansible.builtin.command:
+    argv:
+      - test
+      - -r
+      - /dev/kvm
+      - -a
+      - -w
+      - /dev/kvm
+  become_user: "{{ hako_workspace_user }}"
+  changed_when: false
+
+- name: Check that non-VMM service accounts cannot access KVM
+  ansible.builtin.command:
+    argv:
+      - test
+      - -r
+      - /dev/kvm
+      - -a
+      - -w
+      - /dev/kvm
+  become_user: "{{ item }}"
+  loop:
+    - "{{ hako_app_user }}"
+    - "{{ hako_workspace_worker_user }}"
+  register: hako_non_vmm_kvm_access
+  changed_when: false
+  failed_when: false
+
+- name: Keep application and database worker processes outside the KVM trust boundary
+  ansible.builtin.assert:
+    that:
+      - hako_non_vmm_kvm_access.results | map(attribute='rc') | select('equalto', 0) | list | length == 0
+    fail_msg: >-
+      A non-VMM Hako account can access /dev/kvm. Remove it from the kvm group
+      and remove any ACL that grants device access before continuing.
+
+- name: Inspect the KVM group membership
+  ansible.builtin.command:
+    argv: [getent, group, "{{ hako_kvm_group }}"]
+  register: hako_kvm_group_entry
+  changed_when: false
+
+- name: Require the Workspace runtime to be the only Hako KVM group member
+  ansible.builtin.assert:
+    that:
+      - >-
+        (hako_kvm_group_entry.stdout.split(':')[3].split(',')
+         if hako_kvm_group_entry.stdout.split(':') | length > 3 and
+            hako_kvm_group_entry.stdout.split(':')[3] | length > 0 else [])
+        | difference([hako_workspace_user]) | length == 0
+    fail_msg: >-
+      The kvm group contains another account. Audit and remove unexpected
+      memberships manually before granting this host-local KVM device to Hako.
+
+- name: Inspect KVM device access control entries
+  ansible.builtin.command:
+    argv: [getfacl, -cp, /dev/kvm]
+  register: hako_kvm_acl
+  changed_when: false
+
+- name: Reject named ACL grants on the KVM device
+  ansible.builtin.assert:
+    that:
+      - >-
+        hako_kvm_acl.stdout_lines
+        | select('match', '^(user|group):[^:]')
+        | list | length == 0
+    fail_msg: Remove named ACL entries from /dev/kvm before continuing.
+
+- name: Create private Workspace runtime and config directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - path: "{{ hako_local_workspace_root }}"
+      owner: "{{ hako_workspace_user }}"
+      group: "{{ hako_workspace_group }}"
+      mode: "0700"
+    - path: "{{ hako_local_workspace_root }}/vmm"
+      owner: "{{ hako_workspace_user }}"
+      group: "{{ hako_workspace_group }}"
+      mode: "0700"
+    - path: "{{ hako_local_workspace_root }}/journal"
+      owner: "{{ hako_workspace_user }}"
+      group: "{{ hako_workspace_group }}"
+      mode: "0700"
+    - path: "{{ hako_local_workspace_config_dir }}"
+      owner: root
+      group: "{{ hako_workspace_group }}"
+      mode: "0750"
+
+- name: Require both Cloud Hypervisor binary source and digest when installing it
+  ansible.builtin.assert:
+    that:
+      - (hako_cloud_hypervisor_binary_source | length == 0) == (hako_cloud_hypervisor_binary_sha256 | length == 0)
+    fail_msg: Set both hako_cloud_hypervisor_binary_source and its SHA-256 digest, or leave both empty.
+
+- name: Inspect the Cloud Hypervisor artifact on the Ansible controller
+  ansible.builtin.stat:
+    path: "{{ hako_cloud_hypervisor_binary_source }}"
+    checksum_algorithm: sha256
+    follow: false
+  delegate_to: localhost
+  become: false
+  when: hako_cloud_hypervisor_binary_source | length > 0
+  register: hako_cloud_hypervisor_artifact
+
+- name: Verify the Cloud Hypervisor artifact digest
+  ansible.builtin.assert:
+    that:
+      - hako_cloud_hypervisor_artifact.stat.exists
+      - hako_cloud_hypervisor_artifact.stat.isreg
+      - hako_cloud_hypervisor_artifact.stat.checksum == hako_cloud_hypervisor_binary_sha256
+    fail_msg: The supplied Cloud Hypervisor binary does not match its pinned SHA-256 digest.
+  when: hako_cloud_hypervisor_binary_source | length > 0
+
+- name: Install the verified Cloud Hypervisor binary
+  ansible.builtin.copy:
+    src: "{{ hako_cloud_hypervisor_binary_source }}"
+    dest: /usr/local/bin/cloud-hypervisor
+    owner: root
+    group: root
+    mode: "0755"
+  when: hako_cloud_hypervisor_binary_source | length > 0
+
+- name: Require an explicit SSH management account list
+  ansible.builtin.assert:
+    that:
+      - hako_ssh_allowed_users | length > 0
+      - "'root' not in hako_ssh_allowed_users"
+      - hako_ssh_allowed_users | unique | list | length == hako_ssh_allowed_users | length
+      - item is match('^[a-z_][a-z0-9_-]*[$]?$')
+    fail_msg: Set hako_ssh_allowed_users to the existing key-based management accounts.
+  loop: "{{ hako_ssh_allowed_users }}"
+
+- name: Look up SSH management accounts
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ item }}"]
+  loop: "{{ hako_ssh_allowed_users }}"
+  register: hako_ssh_passwd_lookup
+  changed_when: false
+
+- name: Require SSH management accounts to exist
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout.split(':') | length >= 7
+    fail_msg: Every hako_ssh_allowed_users account must exist on the target.
+  loop: "{{ hako_ssh_passwd_lookup.results }}"
+
+- name: Inspect SSH management home directories
+  ansible.builtin.stat:
+    path: "{{ item.stdout.split(':')[5] }}/.ssh"
+    follow: false
+  loop: "{{ hako_ssh_passwd_lookup.results }}"
+  register: hako_ssh_directory_stats
+
+- name: Inspect SSH management authorized_keys files
+  ansible.builtin.stat:
+    path: "{{ item.stdout.split(':')[5] }}/.ssh/authorized_keys"
+    follow: false
+  loop: "{{ hako_ssh_passwd_lookup.results }}"
+  register: hako_ssh_authorized_key_stats
+
+- name: Require private authorized_keys for SSH management accounts
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+      - item.stat.owner == item.item.item
+      - item.stat.size > 0
+      - item.stat.mode[-2:] is match('^[0145][0145]$')
+    fail_msg: >-
+      Each permitted SSH management user needs an owner-controlled
+      authorized_keys file that is not writable by group or others.
+  loop: "{{ hako_ssh_authorized_key_stats.results }}"
+
+- name: Require private .ssh directories for management accounts
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isdir
+      - item.stat.owner == item.item.item
+      - item.stat.mode[-2:] is match('^[0145][0145]$')
+    fail_msg: >-
+      Each permitted SSH management user needs an owner-controlled .ssh
+      directory that is not writable by group or others.
+  loop: "{{ hako_ssh_directory_stats.results }}"
+
+- name: Ensure the SSH drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure key-only SSH management
+  ansible.builtin.copy:
+    dest: "{{ hako_ssh_dropin_path }}"
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AuthenticationMethods publickey
+      AllowUsers {{ hako_ssh_allowed_users | join(' ') }}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Validate effective SSH daemon configuration
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T]
+  register: hako_sshd_effective_config
+  changed_when: false
+
+- name: Require key-only SSH policy to be effective
+  ansible.builtin.assert:
+    that:
+      - "'permitrootlogin no' in hako_sshd_effective_config.stdout_lines"
+      - "'passwordauthentication no' in hako_sshd_effective_config.stdout_lines"
+      - "'kbdinteractiveauthentication no' in hako_sshd_effective_config.stdout_lines"
+      - "'pubkeyauthentication yes' in hako_sshd_effective_config.stdout_lines"
+      - "'authenticationmethods publickey' in hako_sshd_effective_config.stdout_lines"
+      - "('allowusers ' ~ (hako_ssh_allowed_users | join(' '))) in hako_sshd_effective_config.stdout_lines"
+    fail_msg: >-
+      The effective sshd configuration did not apply the Hako key-only policy.
+      Review existing sshd_config and drop-ins before restarting SSH.
+
+- name: Validate SSH daemon configuration syntax
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -t]
+  changed_when: false
+
+- name: Restart SSH daemon with key-only management
+  ansible.builtin.service:
+    name: "{{ 'ssh' if ansible_distribution == 'Ubuntu' else 'sshd' }}"
+    state: restarted
+    enabled: true
+
+- name: Reopen the Ansible connection after SSH hardening
+  ansible.builtin.meta: reset_connection
+
+- name: Verify key-only SSH management remains reachable
+  ansible.builtin.wait_for_connection:
+    delay: 2
+    timeout: 30

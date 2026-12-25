@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -42,12 +43,16 @@ func run(ctx context.Context, getenv func(string) string) error {
 	if !filepath.IsAbs(socketPath) || filepath.Clean(socketPath) != socketPath {
 		return errors.New("HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET must be a clean absolute path")
 	}
+	socketGroupID, err := controllerSocketGroupID(strings.TrimSpace(getenv("HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET_GID")))
+	if err != nil {
+		return err
+	}
 	p, err := openDatabase(ctx, getenv)
 	if err != nil {
 		return errors.New("connect local Workspace worker database")
 	}
 	defer p.Close()
-	client, err := unixSocketClient(socketPath)
+	client, err := unixSocketClientWithGroup(socketPath, socketGroupID)
 	if err != nil {
 		return errors.New("validate local Workspace Controller socket")
 	}
@@ -83,18 +88,37 @@ func run(ctx context.Context, getenv func(string) string) error {
 }
 
 func unixSocketClient(path string) (*http.Client, error) {
+	return unixSocketClientWithGroup(path, -1)
+}
+
+func unixSocketClientWithGroup(path string, groupID int) (*http.Client, error) {
 	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("local Workspace Controller socket must be a private Unix socket")
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Getuid()) {
+	wantMode := os.FileMode(0o600)
+	if groupID >= 0 {
+		wantMode = 0o660
+	}
+	if !ok || info.Mode().Perm() != wantMode || (groupID < 0 && stat.Uid != uint32(os.Getuid())) || (groupID >= 0 && stat.Gid != uint32(groupID)) {
 		return nil, errors.New("local Workspace Controller socket must be owned by this user")
 	}
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", path)
 	}}
 	return &http.Client{Transport: transport, Timeout: 16 * time.Minute}, nil
+}
+
+func controllerSocketGroupID(raw string) (int, error) {
+	if raw == "" {
+		return -1, nil
+	}
+	groupID, err := strconv.Atoi(raw)
+	if err != nil || groupID < 0 {
+		return -1, errors.New("HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET_GID must be a non-negative integer")
+	}
+	return groupID, nil
 }
 
 func openDatabase(ctx context.Context, getenv func(string) string) (*pgxpool.Pool, error) {
