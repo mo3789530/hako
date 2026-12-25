@@ -167,9 +167,9 @@ func decode(payload []byte) (resourcecontroller.Result, error) {
 		}
 		return result, nil
 	}
-	isMicroVMKind := result.ResourceKind == "lambda_microvm" || result.ResourceKind == "cloud_hypervisor_local"
-	if (result.ResourceKind != "" && !isMicroVMKind) || isMicroVMKind != (result.AllocationGeneration > 0) {
-		return resourcecontroller.Result{}, errors.New("successful MicroVM result must include its allocation generation")
+	isWorkspaceRuntimeKind := result.ResourceKind == "lambda_microvm" || result.ResourceKind == "cloud_hypervisor_local" || result.ResourceKind == "podman_local"
+	if (result.ResourceKind != "" && !isWorkspaceRuntimeKind) || isWorkspaceRuntimeKind != (result.AllocationGeneration > 0) {
+		return resourcecontroller.Result{}, errors.New("successful Workspace runtime result must include its allocation generation")
 	}
 	wantState := domain.ObservedWorkspaceState("")
 	switch result.Type {

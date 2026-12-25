@@ -36,11 +36,13 @@ type LocalLaunchSpecResolver interface {
 // driver. It shares the same durable revision/tombstone journal as the Lambda
 // runtime, so command ordering does not change with provider selection.
 type LocalMicroVM struct {
-	driver   LocalMicroVMDriver
-	store    workspacejournal.Store
-	locker   workspacejournal.OperationLocker
-	resolver LocalLaunchSpecResolver
-	now      func() time.Time
+	driver         LocalMicroVMDriver
+	store          workspacejournal.Store
+	locker         workspacejournal.OperationLocker
+	resolver       LocalLaunchSpecResolver
+	resourceKind   string
+	providerPrefix string
+	now            func() time.Time
 }
 
 // LocalReconcileResult reports one durable allocation's reconciliation
@@ -83,17 +85,29 @@ func RunLocalReconcileLoop(ctx context.Context, runtime *LocalMicroVM, interval 
 }
 
 func NewLocalMicroVM(driver LocalMicroVMDriver, store workspacejournal.Store, resolver LocalLaunchSpecResolver, now func() time.Time) (*LocalMicroVM, error) {
+	return NewLocalWorkspaceRuntime(driver, store, resolver, "cloud_hypervisor_local", "ch", now)
+}
+
+// NewLocalWorkspaceRuntime wires a host-local lifecycle driver to the durable
+// Workspace journal. resourceKind and providerPrefix identify the selected
+// local backend in Control Plane bindings and in the provider-owned resource.
+func NewLocalWorkspaceRuntime(driver LocalMicroVMDriver, store workspacejournal.Store, resolver LocalLaunchSpecResolver,
+	resourceKind, providerPrefix string, now func() time.Time) (*LocalMicroVM, error) {
 	if driver == nil || store == nil || resolver == nil {
-		return nil, errors.New("local MicroVM driver, journal store, and trusted launch resolver are required")
+		return nil, errors.New("local Workspace driver, journal store, and trusted launch resolver are required")
+	}
+	if !validLocalRuntimeIdentity(resourceKind, providerPrefix) {
+		return nil, errors.New("local Workspace runtime identity is invalid")
 	}
 	locker, ok := store.(workspacejournal.OperationLocker)
 	if !ok {
-		return nil, errors.New("local MicroVM journal store must serialize Workspace operations across processes")
+		return nil, errors.New("local Workspace journal store must serialize operations across processes")
 	}
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &LocalMicroVM{driver: driver, store: store, locker: locker, resolver: resolver, now: now}, nil
+	return &LocalMicroVM{driver: driver, store: store, locker: locker, resolver: resolver,
+		resourceKind: resourceKind, providerPrefix: providerPrefix, now: now}, nil
 }
 
 func (r *LocalMicroVM) Execute(ctx context.Context, command resourcecontroller.Command) (domain.ObservedWorkspaceState, error) {
@@ -178,7 +192,7 @@ func (r *LocalMicroVM) ResourceBinding(ctx context.Context, command resourcecont
 		j.OperationType != command.Type || j.ProviderID == "" || j.Tombstone {
 		return "", "", 0, workspacejournal.ErrConflict
 	}
-	return "cloud_hypervisor_local", j.ProviderID, j.AllocationGeneration, nil
+	return r.resourceKind, j.ProviderID, j.AllocationGeneration, nil
 }
 
 // Reconcile loads a bounded durable allocation listing and re-reads every
@@ -262,7 +276,7 @@ func (r *LocalMicroVM) reconcile(ctx context.Context, snapshot workspacejournal.
 	}
 	if j.State == workspacejournal.Provisioning {
 		if j.ProviderID == "" {
-			providerID := localProviderID(j)
+			providerID := r.localProviderID(j)
 			var err error
 			snapshot, err = r.advanceJournal(ctx, snapshot, workspacejournal.Provisioning, providerID, j.CleanupState)
 			if err != nil {
@@ -333,9 +347,31 @@ func localLaunchToken(command workspacejournal.Command, payload []byte) string {
 }
 
 func localProviderID(j workspacejournal.Journal) string {
+	return localProviderIDWithPrefix(j, "ch")
+}
+
+func (r *LocalMicroVM) localProviderID(j workspacejournal.Journal) string {
+	return localProviderIDWithPrefix(j, r.providerPrefix)
+}
+
+func localProviderIDWithPrefix(j workspacejournal.Journal, prefix string) string {
 	identity := fmt.Sprintf("%s\x00%s\x00%s\x00%d", j.ResourcePlaneID, j.TenantID, j.WorkspaceID, j.AllocationGeneration)
 	digest := sha256.Sum256([]byte(identity))
-	return "ch_" + hex.EncodeToString(digest[:16])
+	return prefix + "_" + hex.EncodeToString(digest[:16])
+}
+
+func validLocalRuntimeIdentity(resourceKind, providerPrefix string) bool {
+	if resourceKind == "" || len(resourceKind) > 64 || providerPrefix == "" || len(providerPrefix) > 12 {
+		return false
+	}
+	for _, value := range []string{resourceKind, providerPrefix} {
+		for _, r := range value {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func matchesLocalIdentity(j workspacejournal.Journal, command resourcecontroller.Command) bool {

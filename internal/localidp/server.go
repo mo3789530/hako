@@ -51,6 +51,7 @@ type grant struct {
 	redirectURI string
 	challenge   string
 	scope       string
+	nonce       string
 	expiresAt   time.Time
 }
 
@@ -59,6 +60,11 @@ type tokenClaims struct {
 	TokenUse string   `json:"token_use"`
 	Scope    string   `json:"scope"`
 	Groups   []string `json:"cognito:groups,omitempty"`
+	jwt.RegisteredClaims
+}
+
+type idTokenClaims struct {
+	Nonce string `json:"nonce,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -98,7 +104,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "loopback_only")
 		return
 	}
+	if s.handleCORS(w, r) {
+		return
+	}
 	switch {
+	case r.URL.Path == "/pool/.well-known/openid-configuration" && r.Method == http.MethodGet:
+		s.serveConfiguration(w)
 	case r.URL.Path == "/pool/.well-known/jwks.json" && r.Method == http.MethodGet:
 		s.serveJWKS(w)
 	case r.URL.Path == "/oauth2/authorize" && r.Method == http.MethodGet:
@@ -113,7 +124,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	redirectURI := query.Get("redirect_uri")
-	if !singleValues(query, "response_type", "client_id", "redirect_uri", "code_challenge_method", "code_challenge", "state", "scope") || query.Get("response_type") != "code" || query.Get("client_id") != s.clientID || query.Get("code_challenge_method") != "S256" || query.Get("state") == "" || len(query.Get("state")) > 256 || !validChallenge(query.Get("code_challenge")) || !validCallback(redirectURI) {
+	nonce := query.Get("nonce")
+	if !singleValues(query, "response_type", "client_id", "redirect_uri", "code_challenge_method", "code_challenge", "state", "scope") || len(query["nonce"]) > 1 || len(nonce) > 256 || query.Get("response_type") != "code" || query.Get("client_id") != s.clientID || query.Get("code_challenge_method") != "S256" || query.Get("state") == "" || len(query.Get("state")) > 256 || !validChallenge(query.Get("code_challenge")) || !validCallback(redirectURI) {
 		writeError(w, http.StatusBadRequest, "invalid_authorization_request")
 		return
 	}
@@ -139,7 +151,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "authorization_capacity")
 		return
 	}
-	s.grants[code] = grant{redirectURI: redirectURI, challenge: query.Get("code_challenge"), scope: scope, expiresAt: now.Add(grantTTL)}
+	s.grants[code] = grant{redirectURI: redirectURI, challenge: query.Get("code_challenge"), scope: scope, nonce: nonce, expiresAt: now.Add(grantTTL)}
 	s.mu.Unlock()
 	callback, _ := url.Parse(redirectURI)
 	callbackQuery := callback.Query()
@@ -187,10 +199,64 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "token_signing_failed")
 		return
 	}
+	tokenSet := map[string]any{"access_token": signed, "token_type": "Bearer", "expires_in": int(tokenTTL.Seconds()), "scope": grantValue.scope}
+	if hasScope(grantValue.scope, "openid") {
+		idClaims := idTokenClaims{Nonce: grantValue.nonce, RegisteredClaims: jwt.RegisteredClaims{
+			Issuer: s.issuer, Subject: s.subject, Audience: jwt.ClaimStrings{s.clientID},
+			IssuedAt: jwt.NewNumericDate(issuedAt), ExpiresAt: jwt.NewNumericDate(issuedAt.Add(tokenTTL)),
+		}}
+		idToken := jwt.NewWithClaims(jwt.SigningMethodRS256, idClaims)
+		idToken.Header["kid"] = "local-development"
+		encodedIDToken, err := idToken.SignedString(s.key)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "token_signing_failed")
+			return
+		}
+		tokenSet["id_token"] = encodedIDToken
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"access_token": signed, "token_type": "Bearer", "expires_in": int(tokenTTL.Seconds())})
+	_ = json.NewEncoder(w).Encode(tokenSet)
+}
+
+func (s *Server) serveConfiguration(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"issuer":                                s.issuer,
+		"authorization_endpoint":                s.origin + "/oauth2/authorize",
+		"token_endpoint":                        s.origin + "/oauth2/token",
+		"jwks_uri":                              s.issuer + "/.well-known/jwks.json",
+		"response_types_supported":              []string{"code"},
+		"response_modes_supported":              []string{"query"},
+		"subject_types_supported":               []string{"public"},
+		"id_token_signing_alg_values_supported": []string{"RS256"},
+		"token_endpoint_auth_methods_supported": []string{"none"},
+		"grant_types_supported":                 []string{"authorization_code"},
+		"scopes_supported":                      []string{"openid", "email", "profile", "hako/api"},
+		"code_challenge_methods_supported":      []string{"S256"},
+	})
+}
+
+func (s *Server) handleCORS(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	if !validBrowserOrigin(origin) {
+		writeError(w, http.StatusForbidden, "browser_origin_not_allowed")
+		return true
+	}
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Add("Vary", "Origin")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
 }
 
 func (s *Server) serveJWKS(w http.ResponseWriter) {
@@ -219,7 +285,12 @@ func remoteHost(remoteAddr string) string {
 
 func validCallback(value string) bool {
 	parsed, err := url.Parse(value)
-	return err == nil && parsed.Scheme == "http" && parsed.Host != "" && parsed.Port() != "" && isLoopback(parsed.Hostname()) && parsed.User == nil && parsed.Path == "/callback" && parsed.RawQuery == "" && parsed.Fragment == ""
+	return err == nil && parsed.Scheme == "http" && parsed.Host != "" && parsed.Port() != "" && isLoopback(parsed.Hostname()) && parsed.User == nil && (parsed.Path == "/callback" || parsed.Path == "/auth/callback") && parsed.RawQuery == "" && parsed.Fragment == ""
+}
+
+func validBrowserOrigin(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Scheme == "http" && parsed.Host != "" && parsed.Port() != "" && isLoopback(parsed.Hostname()) && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == ""
 }
 
 func singleValues(values url.Values, names ...string) bool {

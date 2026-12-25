@@ -64,6 +64,7 @@ build-local-workspace-keygen:
 build-local-workspace-stack: build-local-workspace-keygen build-local-idp build-local-workspace-worker build-local-workspace-reconciler
 	mkdir -p build
 	go build -trimpath -o build/hako-api ./cmd/hako-api
+	go build -trimpath -o build/hako-local-workspace-seed ./cmd/hako-local-workspace-seed
 	go build -trimpath -o build/hako-workspace-gateway ./cmd/hako-workspace-gateway
 	go build -trimpath -o build/hako ./cmd/hako
 
@@ -473,3 +474,8 @@ terraform-test:
 	$(TERRAFORM) -chdir=infra/terraform/modules/github-broker-tenant-iam test
 	$(TERRAFORM) -chdir=infra/terraform/modules/tenant-model-credential-reader-role init -backend=false -input=false
 	$(TERRAFORM) -chdir=infra/terraform/modules/tenant-model-credential-reader-role test
+
+.PHONY: dev-local-workspace-web
+# Runs PostgreSQL-backed API, local IdP, Workspace worker/controller, and Web Console.
+dev-local-workspace-web:
+	bash scripts/dev-local-workspace-web.sh

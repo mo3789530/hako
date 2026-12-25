@@ -3,6 +3,14 @@
 Install dependencies with `bun install --frozen-lockfile`, then run `bun run dev`.
 Use `bun run build` for type checking and the production build.
 Run `bun run test` for unit tests and `bun run test:e2e` for Playwright.
+The Tenant page links to Workspace management, where authenticated users can
+create, inspect, suspend, resume, and delete their visible Workspaces. For the
+loopback local identity provider and Control Plane profile, run
+`make dev-local-workspace-web` from the repository root. This starts the local
+API, loopback identity provider, Workspace worker/controller, and Vite server;
+the development PostgreSQL container must already be set up. It uses Cloud
+Hypervisor when its binary and launch profile are configured, otherwise it
+uses rootless Podman. Set `HAKO_LOCAL_WORKSPACE_RUNTIME` to choose explicitly.
 The public console API contract is `openapi.yaml`; run `bun run api:generate`
 after changing it and `bun run api:check` to verify the generated TypeScript
 types. The generator is isolated under `codegen/` so its TypeScript 5 peer

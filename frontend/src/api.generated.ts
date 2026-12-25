@@ -38,6 +38,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant_id}/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        /** List visible Workspaces in a tenant */
+        get: operations["listTenantWorkspaces"];
+        put?: never;
+        /** Request Workspace provisioning */
+        post: operations["createTenantWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant_id}/workspaces/{workspace_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Workspace suspend, resume, or delete */
+        post: operations["requestTenantWorkspaceAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant_id}/github/installations": {
         parameters: {
             query?: never;
@@ -435,6 +475,73 @@ export interface components {
             limit: number;
             offset: number;
         };
+        WorkspaceCreateRequest: {
+            name: string;
+            repository?: string;
+        };
+        Workspace: {
+            id: string;
+            tenant_id: string;
+            owner_id: string;
+            name: string;
+            runtime_class: string;
+            image: string;
+            repository?: components["schemas"]["WorkspaceRepository"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkspaceRepository: {
+            /** Format: int64 */
+            installation_id: number;
+            /** Format: int64 */
+            github_repository_id: number;
+            owner: string;
+            name: string;
+            default_branch: string;
+            commit_sha?: string;
+            checkout_state: string;
+        };
+        WorkspaceStatus: {
+            workspace_id: string;
+            /** @enum {string} */
+            desired_state: "running" | "suspended" | "deleted";
+            /** @enum {string} */
+            observed_state: "pending" | "provisioning" | "running" | "suspending" | "suspended" | "deleting" | "deleted" | "failed";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkspaceView: {
+            workspace: components["schemas"]["Workspace"];
+            status: components["schemas"]["WorkspaceStatus"];
+        };
+        WorkspaceList: {
+            items: components["schemas"]["WorkspaceView"][];
+            /** Format: int64 */
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        WorkspaceCreateAccepted: {
+            workspace: components["schemas"]["Workspace"];
+            status: components["schemas"]["WorkspaceStatus"];
+            operation_id: string;
+            /** @enum {string} */
+            operation_state: "pending" | "running" | "succeeded" | "failed" | "cancelled";
+        };
+        WorkspaceActionRequest: {
+            /** @enum {string} */
+            action: "suspend" | "resume" | "delete";
+        };
+        WorkspaceActionAccepted: {
+            workspace: components["schemas"]["WorkspaceView"];
+            operation_id: string;
+            /** @enum {string} */
+            operation_type: "suspend" | "resume" | "delete";
+            /** @enum {string} */
+            operation_state: "pending" | "running" | "succeeded" | "failed" | "cancelled";
+        };
         GitHubInstallation: {
             tenant_id: string;
             /** Format: int64 */
@@ -690,6 +797,7 @@ export interface components {
         TeamInstallationId: number;
         TeamRepositoryId: number;
         TenantId: string;
+        WorkspaceId: string;
         RunId: string;
         Limit: number;
         Offset: number;
@@ -748,6 +856,127 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    listTenantWorkspaces: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspaces visible to the authenticated tenant member */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["ServerError"];
+        };
+    };
+    createTenantWorkspace: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Workspace provisioning accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceCreateAccepted"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Workspace name, state, or idempotency key conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            500: components["responses"]["ServerError"];
+            /** @description Workspace image or eligible Resource Plane is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    requestTenantWorkspaceAction: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Workspace action accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceActionAccepted"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Workspace state or idempotency key conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             500: components["responses"]["ServerError"];
         };
     };

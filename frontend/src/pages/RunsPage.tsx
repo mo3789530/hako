@@ -32,7 +32,7 @@ export function RunsPage({ tenantId }: { tenantId: string }) {
     return (
       <section className="page-card">
         {result.error instanceof APIError && result.error.status === 401 ? (
-          <LoginPage />
+          <LoginPage apiUnauthorized={result.error.code === 'unauthorized'} />
         ) : (
           <>
             <p role="alert" className="notice notice-error">

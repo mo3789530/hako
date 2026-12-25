@@ -60,10 +60,14 @@ func main() {
 	if runtimeClass == "" {
 		runtimeClass = "standard"
 	}
+	requiredCapabilities, err := workspaceRequiredCapabilitiesFromEnv()
+	if err != nil {
+		log.Fatal("configure default Workspace Resource Plane capabilities")
+	}
 	createConfig := api.WorkspaceCreateConfig{
 		RepositoryAuthorizationEnabled: strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_REPOSITORY_AUTHORIZATION_ENABLED")), "true"),
 		Region:                         strings.TrimSpace(os.Getenv("HAKO_DEFAULT_RESOURCE_PLANE_REGION")),
-		RequiredCapabilities:           []string{"microvm"},
+		RequiredCapabilities:           requiredCapabilities,
 		RuntimeClass:                   runtimeClass,
 		Image:                          strings.TrimSpace(os.Getenv("HAKO_DEFAULT_WORKSPACE_IMAGE")),
 		WorkloadRunsEnabled:            strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_WORKLOAD_RUNS_ENABLED")), "true"),
@@ -286,6 +290,31 @@ func apiTLSFilesFromEnv() (string, string, error) {
 
 var resourcePlaneSecretARNPattern = regexp.MustCompile(`^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$`)
 var resourcePlaneIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+func workspaceRequiredCapabilitiesFromEnv() ([]string, error) {
+	raw := strings.TrimSpace(os.Getenv("HAKO_DEFAULT_WORKSPACE_CAPABILITIES"))
+	if raw == "" {
+		return []string{"microvm"}, nil
+	}
+	values := strings.Split(raw, ",")
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if !resourcePlaneIDPattern.MatchString(value) {
+			return nil, errors.New("Workspace capability is invalid")
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	if len(result) == 0 {
+		return nil, errors.New("Workspace capability list is empty")
+	}
+	return result, nil
+}
 
 func resourcePlaneHealthReportKeyResolverFromEnv(ctx context.Context) (api.ResourcePlaneHealthReportKeyResolver, error) {
 	raw := strings.TrimSpace(os.Getenv("HAKO_RESOURCE_PLANE_HEALTH_REPORT_SECRET_ARNS"))

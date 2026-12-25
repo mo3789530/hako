@@ -4,11 +4,13 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const apiTarget = process.env.HAKO_DEV_API_TARGET || env.HAKO_DEV_API_TARGET
   return {
     plugins: [react(), tailwindcss()],
-    server: env.HAKO_DEV_API_TARGET
+    server: apiTarget
       ? {
-          proxy: { '/v1': { target: env.HAKO_DEV_API_TARGET, changeOrigin: true } },
+          host: '127.0.0.1',
+          proxy: { '/v1': { target: apiTarget, changeOrigin: true } },
         }
       : undefined,
   }

@@ -47,6 +47,116 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workspaces:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      operationId: listTenantWorkspaces
+      summary: List visible Workspaces in a tenant
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Workspaces visible to the authenticated tenant member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      operationId: createTenantWorkspace
+      summary: Request Workspace provisioning
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceCreateRequest'
+      responses:
+        '202':
+          description: Workspace provisioning accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceCreateAccepted'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Workspace name, state, or idempotency key conflicts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          description: Workspace image or eligible Resource Plane is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/workspaces/{workspace_id}/actions:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: requestTenantWorkspaceAction
+      summary: Request Workspace suspend, resume, or delete
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceActionRequest'
+      responses:
+        '202':
+          description: Workspace action accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceActionAccepted'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Workspace state or idempotency key conflicts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /v1/tenants/{tenant_id}/github/installations:
     get:
       operationId: listGitHubInstallations
@@ -635,6 +745,13 @@ components:
       schema:
         type: string
         pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'
+    WorkspaceId:
+      name: workspace_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'
     RunId:
       name: run_id
       in: path
@@ -795,6 +912,135 @@ components:
           type: integer
         offset:
           type: integer
+    WorkspaceCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        repository:
+          type: string
+          pattern: '^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$'
+    Workspace:
+      type: object
+      required: [id, tenant_id, owner_id, name, runtime_class, image, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+        owner_id:
+          type: string
+        name:
+          type: string
+        runtime_class:
+          type: string
+        image:
+          type: string
+        repository:
+          $ref: '#/components/schemas/WorkspaceRepository'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    WorkspaceRepository:
+      type: object
+      required: [installation_id, github_repository_id, owner, name, default_branch, checkout_state]
+      properties:
+        installation_id:
+          type: integer
+          format: int64
+        github_repository_id:
+          type: integer
+          format: int64
+        owner:
+          type: string
+        name:
+          type: string
+        default_branch:
+          type: string
+        commit_sha:
+          type: string
+        checkout_state:
+          type: string
+    WorkspaceStatus:
+      type: object
+      required: [workspace_id, desired_state, observed_state, updated_at]
+      properties:
+        workspace_id:
+          type: string
+        desired_state:
+          type: string
+          enum: [running, suspended, deleted]
+        observed_state:
+          type: string
+          enum: [pending, provisioning, running, suspending, suspended, deleting, deleted, failed]
+        updated_at:
+          type: string
+          format: date-time
+    WorkspaceView:
+      type: object
+      required: [workspace, status]
+      properties:
+        workspace:
+          $ref: '#/components/schemas/Workspace'
+        status:
+          $ref: '#/components/schemas/WorkspaceStatus'
+    WorkspaceList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkspaceView'
+        total:
+          type: integer
+          format: int64
+        limit:
+          type: integer
+        offset:
+          type: integer
+    WorkspaceCreateAccepted:
+      type: object
+      required: [workspace, status, operation_id, operation_state]
+      properties:
+        workspace:
+          $ref: '#/components/schemas/Workspace'
+        status:
+          $ref: '#/components/schemas/WorkspaceStatus'
+        operation_id:
+          type: string
+        operation_state:
+          type: string
+          enum: [pending, running, succeeded, failed, cancelled]
+    WorkspaceActionRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [suspend, resume, delete]
+    WorkspaceActionAccepted:
+      type: object
+      required: [workspace, operation_id, operation_type, operation_state]
+      properties:
+        workspace:
+          $ref: '#/components/schemas/WorkspaceView'
+        operation_id:
+          type: string
+        operation_type:
+          type: string
+          enum: [suspend, resume, delete]
+        operation_state:
+          type: string
+          enum: [pending, running, succeeded, failed, cancelled]
     GitHubInstallation:
       type: object
       required: [tenant_id, installation_id, account_login, status, suspended, requested_by, requested_at, updated_at]

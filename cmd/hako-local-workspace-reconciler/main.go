@@ -53,13 +53,14 @@ func run(ctx context.Context, getenv func(string) string, output io.Writer) erro
 	}
 	stateDir := strings.TrimSpace(getenv("HAKO_LOCAL_CLOUD_HYPERVISOR_STATE_DIR"))
 	journalDir := strings.TrimSpace(getenv("HAKO_LOCAL_WORKSPACE_JOURNAL_DIR"))
-	binary := strings.TrimSpace(getenv("HAKO_LOCAL_CLOUD_HYPERVISOR_BINARY"))
-	launchPath := strings.TrimSpace(getenv("HAKO_LOCAL_CLOUD_HYPERVISOR_LAUNCH_SPEC"))
 	socketPath := strings.TrimSpace(getenv("HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET"))
 	resourcePlaneID := strings.TrimSpace(getenv("HAKO_LOCAL_RESOURCE_PLANE_ID"))
-	gatewayOrigin := strings.TrimSpace(getenv("HAKO_LOCAL_WORKSPACE_GATEWAY_ORIGIN"))
-	if !cleanAbsolute(stateDir) || !cleanAbsolute(journalDir) || !cleanAbsolute(binary) || !cleanAbsolute(launchPath) || !cleanAbsolute(socketPath) || resourcePlaneID == "" || gatewayOrigin == "" {
-		return errors.New("local CloudHypervisor, journal, controller socket, launch-spec paths, Resource Plane ID, and Gateway origin must be configured")
+	runtimeKind := strings.TrimSpace(getenv("HAKO_LOCAL_WORKSPACE_RUNTIME"))
+	if runtimeKind == "" {
+		runtimeKind = "cloud-hypervisor"
+	}
+	if !cleanAbsolute(journalDir) || !cleanAbsolute(socketPath) || resourcePlaneID == "" {
+		return errors.New("local Workspace journal, controller socket, and Resource Plane ID must be configured")
 	}
 	interval := defaultReconcileInterval
 	if raw := strings.TrimSpace(getenv("HAKO_LOCAL_RECONCILE_INTERVAL")); raw != "" {
@@ -77,25 +78,72 @@ func run(ctx context.Context, getenv func(string) string, output io.Writer) erro
 		}
 		limit = parsed
 	}
-	payload, err := readPrivateLaunchSpec(launchPath)
-	if err != nil {
-		return err
-	}
 	store, err := workspacejournal.NewFileStore(journalDir)
 	if err != nil {
 		return errors.New("configure local Workspace journal")
 	}
-	resolver, err := workspaceruntime.NewCloudHypervisorLocalWorkspaceLaunchResolver(payload, store, gatewayOrigin)
-	if err != nil {
-		return errors.New("validate trusted local CloudHypervisor launch specification")
+	var runtime *workspaceruntime.LocalMicroVM
+	switch runtimeKind {
+	case "cloud-hypervisor":
+		binary := strings.TrimSpace(getenv("HAKO_LOCAL_CLOUD_HYPERVISOR_BINARY"))
+		launchPath := strings.TrimSpace(getenv("HAKO_LOCAL_CLOUD_HYPERVISOR_LAUNCH_SPEC"))
+		gatewayOrigin := strings.TrimSpace(getenv("HAKO_LOCAL_WORKSPACE_GATEWAY_ORIGIN"))
+		if !cleanAbsolute(stateDir) || !cleanAbsolute(binary) || !cleanAbsolute(launchPath) || gatewayOrigin == "" {
+			return errors.New("local Cloud Hypervisor binary, state, launch-spec, and Gateway settings must be configured")
+		}
+		payload, err := readPrivateLaunchSpec(launchPath)
+		if err != nil {
+			return err
+		}
+		resolver, err := workspaceruntime.NewCloudHypervisorLocalWorkspaceLaunchResolver(payload, store, gatewayOrigin)
+		if err != nil {
+			return errors.New("validate trusted local Cloud Hypervisor launch specification")
+		}
+		driver, err := workspaceruntime.NewCloudHypervisorLocalDriver(workspaceruntime.CloudHypervisorLocalDriverConfig{
+			BinaryPath: binary, StateDirectory: stateDir,
+		})
+		if err != nil {
+			return errors.New("configure local Cloud Hypervisor driver")
+		}
+		runtime, err = workspaceruntime.NewLocalMicroVM(driver, store, resolver, nil)
+	case "podman":
+		podmanStateDir := strings.TrimSpace(getenv("HAKO_LOCAL_PODMAN_STATE_DIR"))
+		if podmanStateDir == "" {
+			home, err := os.UserHomeDir()
+			if err != nil || home == "" {
+				return errors.New("resolve local Podman Workspace state directory")
+			}
+			podmanStateDir = filepath.Join(home, ".local", "share", "hako", "podman-workspaces")
+		}
+		image := strings.TrimSpace(getenv("HAKO_LOCAL_PODMAN_IMAGE"))
+		if image == "" {
+			image = "docker.io/library/alpine:3.22"
+		}
+		commandJSON := strings.TrimSpace(getenv("HAKO_LOCAL_PODMAN_COMMAND_JSON"))
+		var resolver *workspaceruntime.PodmanLocalWorkspaceLaunchResolver
+		if commandJSON == "" {
+			resolver, err = workspaceruntime.NewPodmanLocalWorkspaceLaunchResolver(image)
+		} else {
+			var command []string
+			decoder := json.NewDecoder(strings.NewReader(commandJSON))
+			if decoder.Decode(&command) != nil || decoder.Decode(new(any)) != io.EOF {
+				return errors.New("HAKO_LOCAL_PODMAN_COMMAND_JSON must be one JSON string array")
+			}
+			resolver, err = workspaceruntime.NewPodmanLocalWorkspaceLaunchResolverWithCommand(image, command)
+		}
+		if err != nil {
+			return errors.New("configure local Podman Workspace launch profile")
+		}
+		driver, err := workspaceruntime.NewLocalPodmanWorkspaceDriver(workspaceruntime.LocalPodmanWorkspaceDriverConfig{
+			BinaryPath: strings.TrimSpace(getenv("HAKO_LOCAL_PODMAN_BINARY")), StateDirectory: podmanStateDir,
+		})
+		if err != nil {
+			return errors.New("configure local Podman Workspace driver")
+		}
+		runtime, err = workspaceruntime.NewLocalWorkspaceRuntime(driver, store, resolver, "podman_local", "pod", nil)
+	default:
+		return errors.New("HAKO_LOCAL_WORKSPACE_RUNTIME must be cloud-hypervisor or podman")
 	}
-	driver, err := workspaceruntime.NewCloudHypervisorLocalDriver(workspaceruntime.CloudHypervisorLocalDriverConfig{
-		BinaryPath: binary, StateDirectory: stateDir,
-	})
-	if err != nil {
-		return errors.New("configure local CloudHypervisor driver")
-	}
-	runtime, err := workspaceruntime.NewLocalMicroVM(driver, store, resolver, nil)
 	if err != nil {
 		return errors.New("configure local Workspace runtime")
 	}

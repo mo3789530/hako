@@ -5,6 +5,7 @@ import { queryClient } from '../queryClient'
 
 export function AppLayout() {
   const [logoutError, setLogoutError] = useState('')
+  const localAutoLogin = import.meta.env.VITE_HAKO_LOCAL_AUTO_LOGIN === 'true'
 
   async function logout() {
     await queryClient.cancelQueries()
@@ -36,9 +37,9 @@ export function AppLayout() {
           </a>
           <div className="flex items-center gap-4">
             <span className="hidden text-xs font-medium text-slate-500 sm:inline">
-              Coding Agent Console
+              {localAutoLogin ? 'ローカル開発ユーザー' : 'Coding Agent Console'}
             </span>
-            {auth && (
+            {auth && !localAutoLogin && (
               <button className="button button-quiet" onClick={() => void logout()}>
                 ログアウト
               </button>

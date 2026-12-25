@@ -16,7 +16,7 @@ export function TenantsPage() {
   if (result.isPending) return <div className="loading-card">テナントを読み込み中…</div>
   if (result.error)
     return result.error instanceof APIError && result.error.status === 401 ? (
-      <LoginPage />
+      <LoginPage apiUnauthorized={result.error.code === 'unauthorized'} />
     ) : (
       <section className="page-card">
         <p role="alert" className="notice notice-error">
@@ -57,7 +57,7 @@ export function TenantsPage() {
                 </div>
                 <span className="role-pill">{tenant.role}</span>
               </div>
-              <div className="mt-6 flex gap-2">
+              <div className="mt-6 flex flex-wrap gap-2">
                 <Link
                   className="button button-primary flex-1"
                   to="/tenants/$tenantId/runs"
@@ -65,16 +65,23 @@ export function TenantsPage() {
                 >
                   Run 一覧 <span aria-hidden="true">→</span>
                 </Link>
+                <Link
+                  className="button button-secondary"
+                  to="/tenants/$tenantId/workspaces"
+                  params={{ tenantId: tenant.id }}
+                >
+                  Workspace
+                </Link>
                 {result.data.team_management_enabled &&
                   (tenant.role === 'owner' || tenant.role === 'admin') && (
-                  <Link
-                    className="button button-secondary"
-                    to="/tenants/$tenantId/teams"
-                    params={{ tenantId: tenant.id }}
-                  >
-                    チーム
-                  </Link>
-                )}
+                    <Link
+                      className="button button-secondary"
+                      to="/tenants/$tenantId/teams"
+                      params={{ tenantId: tenant.id }}
+                    >
+                      チーム
+                    </Link>
+                  )}
                 <Link
                   className="button button-secondary"
                   to="/tenants/$tenantId/runs/new"

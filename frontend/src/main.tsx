@@ -9,6 +9,7 @@ import { RunDetailPage } from './pages/RunDetailPage'
 import { RunsPage } from './pages/RunsPage'
 import { TenantsPage } from './pages/TenantsPage'
 import { RepositoryTeamsPage } from './pages/RepositoryTeamsPage'
+import { WorkspacesPage } from './pages/WorkspacesPage'
 import './style.css'
 
 const rootRoute = createRootRoute({ component: AppLayout })
@@ -26,6 +27,11 @@ const runsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/tenants/$tenantId/runs',
   component: () => <RunsPage tenantId={runsRoute.useParams().tenantId} />,
+})
+const workspacesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/tenants/$tenantId/workspaces',
+  component: () => <WorkspacesPage tenantId={workspacesRoute.useParams().tenantId} />,
 })
 const detailRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -51,6 +57,7 @@ const router = createRouter({
     indexRoute,
     callbackRoute,
     runsRoute,
+    workspacesRoute,
     detailRoute,
     previewRoute,
     teamsRoute,

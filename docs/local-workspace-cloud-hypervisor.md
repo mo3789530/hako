@@ -33,6 +33,67 @@ key, lookup, and lease settings remain required. Generate the private base
 launch profile with `scripts/make-local-cloud-hypervisor-launch-spec.py` and
 the selected kernel and initrd.
 
+## Web Console
+
+`make dev-local-workspace-web` builds and starts the local API, loopback-only
+identity provider, Workspace Outbox worker, local Workspace reconciler, and
+Vite Web Console. It applies database migrations and seeds the development
+Tenant and both local Resource Planes. The persistent `hako-dev-postgres`
+container must already exist when no PostgreSQL server is listening on
+`127.0.0.1:5432`; the command starts it in that case. If a server already owns
+the port, the command uses that database instead. Press Ctrl-C to stop the
+application processes. The PostgreSQL container and local Workspace data
+remain available for the next run.
+
+Open `http://127.0.0.1:5173`, select the seeded Tenant, and open **Workspace**.
+The local profile automatically signs in as `hako-local-user`. Workspace
+requests go through the API and Outbox worker to the selected local runtime.
+The page tracks asynchronous state changes and supports suspend, resume, and
+delete.
+
+The local runtime can be selected when starting the stack. If Cloud Hypervisor
+binary and launch-profile paths are configured, the command selects Cloud
+Hypervisor; otherwise it uses Podman. Set `HAKO_LOCAL_WORKSPACE_RUNTIME`
+explicitly to override that choice. Cloud Hypervisor requires a Linux host
+with KVM, a launch profile, and the binary paths described above:
+
+```sh
+HAKO_LOCAL_CLOUD_HYPERVISOR_BINARY=/usr/bin/cloud-hypervisor \
+HAKO_LOCAL_CLOUD_HYPERVISOR_LAUNCH_SPEC=/path/to/cloud-hypervisor-launch.json \
+HAKO_DEFAULT_WORKSPACE_IMAGE=localhost/hako-workspace-init:local-native \
+make dev-local-workspace-web
+```
+
+For a local Podman container, select the `podman` runtime instead. This mode
+does not require KVM or a Cloud Hypervisor launch profile. It creates one
+rootless Podman container per Workspace, mounts a persistent private
+`/workspace` directory, pauses and unpauses containers for suspend and resume,
+and removes the container and its data on delete. The image must contain
+`/bin/sh` and `sleep` for the default command. Set
+`HAKO_LOCAL_PODMAN_COMMAND_JSON` to a JSON string array to override the image
+command; use `[]` to run the image's configured default:
+
+```sh
+HAKO_LOCAL_WORKSPACE_RUNTIME=podman \
+HAKO_LOCAL_PODMAN_IMAGE=docker.io/library/alpine:3.22 \
+HAKO_LOCAL_PODMAN_COMMAND_JSON='["sleep","infinity"]' \
+make dev-local-workspace-web
+```
+
+Podman is the local Workspace runtime selector; the Web Console remains
+provider agnostic. The Podman profile currently provides container lifecycle
+and persistent `/workspace` storage. It does not expose the MicroVM vsock
+Gateway or its interactive Hako Workspace Agent. Run one local runtime profile
+at a time; delete its Workspaces before switching profiles. Startup rejects a
+switch while non-deleted Workspaces remain on the other local Resource Plane.
+
+The local identity provider serves OIDC discovery, PKCE code exchange, and
+JWKS for the browser Console. It issues one local development identity and
+binds to loopback only. The Vite server proxies `/v1` to the local API, which
+defaults to `http://127.0.0.1:8080` and can be changed with
+`HAKO_DEV_API_TARGET`. The API continues to enforce the seeded user's Tenant
+membership when the Console creates or manages a Workspace.
+
 ## Runtime behavior
 
 The durable Workspace journal and ext4 data disk are independent of a VMM
