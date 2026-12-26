@@ -29,7 +29,7 @@ Turn the current operator-entered Health signal and persistence seam into an aut
 
 ## Local verification
 
-- `GOCACHE=/tmp/hako-go-cache go test -race ./internal/healthreport ./cmd/hako-health-reporter-lambda -count=1`
+- `GOCACHE=/tmp/hako-go-cache go test -race ./internal/healthreport ./cmd/aws/hako-health-reporter-lambda -count=1`
 - `GOCACHE=/tmp/hako-go-cache go test ./...`
 - `HAKO_TEST_DATABASE_URL='postgres://hako:local-dev-only@127.0.0.1:5432/hako?sslmode=disable' GOCACHE=/tmp/hako-go-cache go test -tags=integration ./internal/store/resourceplanehealth ./internal/api -count=1`
 - Resource Plane Terraform `validate` and `fmt -check` passed; no AWS plan/apply was run.

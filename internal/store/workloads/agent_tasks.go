@@ -90,6 +90,43 @@ func CreateOrGetFromWeb(ctx context.Context, tx pgx.Tx, task AgentTaskRecord, ru
 	return stored, created, nil
 }
 
+// CreateOrGetFromGitHubActions persists one task bound to a verified reusable
+// workflow run. The OIDC workflow identity is represented by source_type and
+// the immutable run/attempt delivery identity, never as a Tenant user.
+func CreateOrGetFromGitHubActions(ctx context.Context, tx pgx.Tx, task AgentTaskRecord, run domain.WorkloadRun) (domain.WorkloadRun, bool, error) {
+	if tx == nil || task.SourceType != "github_actions" || task.RequestedBy != "" || task.InstallationID <= 0 || task.RepositoryID <= 0 ||
+		task.IssueNumber != 0 || task.CommentID != 0 || strings.TrimSpace(task.Title) == "" || len(task.Title) > 1024 ||
+		strings.TrimSpace(task.Body) == "" || len(task.Body) > 64<<10 || strings.IndexByte(task.Body, 0) >= 0 || !commitSHAPattern.MatchString(task.CommitSHA) ||
+		task.DefaultBranch == "" || len(task.DefaultBranch) > 255 || strings.ContainsAny(task.DefaultBranch, "\\\r\n\x00") ||
+		!strings.HasPrefix(task.DeliveryID, "gha_") || len(task.DeliveryID) < 16 || len(task.DeliveryID) > 128 ||
+		run.Kind != domain.WorkloadAgent || run.TriggerEvent != "github_actions" || run.TriggerBranch != task.DefaultBranch ||
+		run.RequestedBy != "" || run.GitHubInstallation != task.InstallationID || run.GitHubRepository != task.RepositoryID ||
+		run.CommitSHA != task.CommitSHA || run.ID == "" {
+		return domain.WorkloadRun{}, false, ErrAgentTaskConflict
+	}
+	stored, created, err := CreateOrGet(ctx, tx, run)
+	if err != nil {
+		return domain.WorkloadRun{}, false, err
+	}
+	if stored.Kind != domain.WorkloadAgent || stored.TriggerEvent != "github_actions" || stored.TriggerBranch != task.DefaultBranch ||
+		stored.RequestedBy != "" || stored.GitHubInstallation != task.InstallationID || stored.GitHubRepository != task.RepositoryID ||
+		stored.CommitSHA != task.CommitSHA || stored.GitHubIntegrationID == "" {
+		return domain.WorkloadRun{}, false, ErrAgentTaskConflict
+	}
+	task.TenantID = stored.TenantID
+	task.WorkloadRunID = stored.ID
+	task.IntegrationID = stored.GitHubIntegrationID
+	task.CreatedAt = stored.CreatedAt
+	task.ContextSHA256 = agenttask.SHA256(agenttask.Context{TenantID: string(task.TenantID), WorkloadRunID: string(task.WorkloadRunID),
+		IntegrationID: task.IntegrationID, DeliveryID: task.DeliveryID, InstallationID: task.InstallationID,
+		RepositoryID: task.RepositoryID, DefaultBranch: task.DefaultBranch, CommitSHA: task.CommitSHA,
+		Title: task.Title, Body: task.Body, SourceType: task.SourceType})
+	if err := insertOrVerifyAgentTask(ctx, tx, task); err != nil {
+		return domain.WorkloadRun{}, false, err
+	}
+	return stored, created, nil
+}
+
 func createOrGetFromIssueComment(ctx context.Context, tx pgx.Tx, integrationID, deliveryID, correlationID, claimID string,
 	issue githubapp.AgentIssueContext, run domain.WorkloadRun) (domain.WorkloadRun, bool, error) {
 	if tx == nil || integrationID == "shared" || strings.TrimSpace(integrationID) == "" || deliveryID == "" ||
@@ -160,10 +197,14 @@ func createOrGetFromIssueComment(ctx context.Context, tx pgx.Tx, integrationID, 
 }
 
 func insertOrVerifyAgentTask(ctx context.Context, tx pgx.Tx, task AgentTaskRecord) error {
+	var requestedBy any
+	if task.RequestedBy != "" {
+		requestedBy = task.RequestedBy
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workload_agent_tasks
 		(tenant_id,workload_run_id,source_type,requested_by,integration_id,delivery_id,installation_id,repository_id,issue_number,comment_id,default_branch,commit_sha,issue_title,issue_body,context_sha256,created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT DO NOTHING`,
-		task.TenantID, task.WorkloadRunID, task.SourceType, task.RequestedBy, task.IntegrationID, task.DeliveryID, task.InstallationID, task.RepositoryID, task.IssueNumber,
+		task.TenantID, task.WorkloadRunID, task.SourceType, requestedBy, task.IntegrationID, task.DeliveryID, task.InstallationID, task.RepositoryID, task.IssueNumber,
 		task.CommentID, task.DefaultBranch, task.CommitSHA, task.Title, task.Body, task.ContextSHA256, task.CreatedAt.UTC()); err != nil {
 		return fmt.Errorf("persist Agent task context: %w", err)
 	}
@@ -182,15 +223,19 @@ func insertOrVerifyAgentTask(ctx context.Context, tx pgx.Tx, task AgentTaskRecor
 
 func getAgentTask(ctx context.Context, tx pgx.Tx, tenantID domain.TenantID, runID domain.WorkloadRunID) (AgentTaskRecord, error) {
 	var result AgentTaskRecord
+	var requestedBy *string
 	err := tx.QueryRow(ctx, `SELECT tenant_id,workload_run_id,source_type,requested_by,integration_id,delivery_id,installation_id,repository_id,issue_number,comment_id,
 		default_branch,commit_sha,issue_title,issue_body,context_sha256,created_at FROM workload_agent_tasks WHERE tenant_id=$1 AND workload_run_id=$2`, tenantID, runID).
-		Scan(&result.TenantID, &result.WorkloadRunID, &result.SourceType, &result.RequestedBy, &result.IntegrationID, &result.DeliveryID, &result.InstallationID, &result.RepositoryID,
+		Scan(&result.TenantID, &result.WorkloadRunID, &result.SourceType, &requestedBy, &result.IntegrationID, &result.DeliveryID, &result.InstallationID, &result.RepositoryID,
 			&result.IssueNumber, &result.CommentID, &result.DefaultBranch, &result.CommitSHA, &result.Title, &result.Body, &result.ContextSHA256, &result.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskRecord{}, ErrNotFound
 	}
 	if err != nil {
 		return AgentTaskRecord{}, fmt.Errorf("read Agent task context: %w", err)
+	}
+	if requestedBy != nil {
+		result.RequestedBy = domain.UserID(*requestedBy)
 	}
 	return result, nil
 }

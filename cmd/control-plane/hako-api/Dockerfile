@@ -9,7 +9,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
-    -trimpath -ldflags="-s -w" -o /out/bootstrap ./cmd/hako-api
+    -trimpath -ldflags="-s -w" -o /out/bootstrap ./cmd/control-plane/hako-api
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter

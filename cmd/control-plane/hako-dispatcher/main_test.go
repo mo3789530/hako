@@ -40,7 +40,7 @@ func TestConfiguredQueueURLs(t *testing.T) {
 func TestConfiguredQueueURLsReadsManifest(t *testing.T) {
 	t.Setenv("HAKO_RESOURCE_PLANE_QUEUE_URLS", "")
 	t.Setenv("HAKO_RESOURCE_PLANE_MANIFEST_JSON", "")
-	t.Setenv("HAKO_RESOURCE_PLANE_MANIFEST", "../../config/resource-planes.example.json")
+	t.Setenv("HAKO_RESOURCE_PLANE_MANIFEST", "../../../config/resource-planes.example.json")
 	got, err := configuredQueueURLs()
 	if err != nil {
 		t.Fatal(err)

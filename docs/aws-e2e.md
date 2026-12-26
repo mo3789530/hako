@@ -41,7 +41,7 @@ AWS credentials.
 
 ## Read-only preflight guard
 
-`make aws-e2e-preflight` (or `go run ./cmd/hako-aws-e2e-preflight preflight`)
+`make aws-e2e-preflight` (or `go run ./cmd/tools/hako-aws-e2e-preflight preflight`)
 performs only STS `GetCallerIdentity` calls;
 it does not plan, apply, create, delete, retrieve Secrets Manager values, or
 change GitHub configuration. It requires all of these explicit settings:

@@ -30,7 +30,7 @@ pairs and returns a stable, read-only report: `referenced`, `unbound_candidate`,
 until cleanup is confirmed. An unbound AP can be a create whose journal write
 has not completed, so candidate output is not deletion authorization; check
 in-flight operations and the retention policy before taking action.
-`go run ./cmd/hako-workspace-efs-reconcile --region ap-northeast-1 --filesystem fs-0123456789abcdef0 --journal-bucket hako-rp-journal --journal-prefix workspace-journal/rp-tokyo-01`
+`go run ./cmd/tools/hako-workspace-efs-reconcile --region ap-northeast-1 --filesystem fs-0123456789abcdef0 --journal-bucket hako-rp-journal --journal-prefix workspace-journal/rp-tokyo-01`
 connects the primitive to the configured Resource Plane S3 journal and EFS.
 It lists only the explicitly configured journal prefix, fetches and validates
 each journal, and includes storage bindings until deletion cleanup is confirmed.
@@ -62,7 +62,7 @@ interactive Agent and pinned code-server child. The Agent binds those IDs to
 the provider MicroVM identity before serving Workspace sessions.
 
 The dedicated `images/workspace-init` Workspace image runs
-`cmd/hako-workspace-init`, which serves the strict Workspace-specific `/run`
+`cmd/guest/hako-workspace-init`, which serves the strict Workspace-specific `/run`
 hook as root and acknowledges only after the mount is verified. The image is
 separate from the Workload Agent image. It launches the interactive Workspace
 Agent and pinned code-server unprivileged after the mount and Workspace

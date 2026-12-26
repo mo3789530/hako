@@ -133,6 +133,29 @@ orderly shutdown, cold resume, disk persistence, and cleanup. Passing this local
 smoke does not validate the separately managed AWS Lambda MicroVM path or its
 EFS/network behavior.
 
-The previous [`local-workspace-microvm.md`](local-workspace-microvm.md) and
-Task 98 entries retain historical Firecracker results. Those results do not
-constitute Cloud Hypervisor acceptance.
+[Task 98](../tasks/task-98-local-workspace-microvm.md) retains historical
+Firecracker results. Those results do not constitute Cloud Hypervisor
+acceptance.
+
+## Workspace placement and operation delivery
+
+The API selects a provider for new Workspaces through
+`HAKO_WORKSPACE_RESOURCE_PLANE_PROVIDER`. Use `aws`, `cloud-hypervisor`, or
+`podman`. The default is `aws`, with the existing `local` and `local-podman`
+region profiles selecting Cloud Hypervisor and Podman respectively. Region,
+Tenant placement policy, and capacity still apply within the selected provider.
+Existing Workspaces retain their Resource Plane.
+
+The AWS dispatcher leases Workspace commands for AWS planes and sends them to
+their configured queues. Each local worker takes only commands addressed to
+its `HAKO_LOCAL_RESOURCE_PLANE_ID`. Set the same ID on its reconciler and give
+the pair the same private controller socket. Local workers use PostgreSQL and
+the Unix socket for command delivery.
+
+To add VM hosts, give each host a distinct Cloud Hypervisor Resource Plane ID,
+register the planes in a common region, and report each host's own capacity and
+health to the Control Plane. The scheduler can then choose among eligible
+planes for new Workspaces. The current worker binding provides the command
+routing boundary for that topology. Host registration and heartbeat automation,
+VM failover, and disk migration still need separate implementations. VM
+journals and disks stay on the host that owns the allocation.

@@ -92,7 +92,8 @@ func ValidateAgentTask(task AgentTask, identity Identity, commitSHA string) bool
 		task.InstallationID <= 0 || task.RepositoryID <= 0 ||
 		(sourceType == "issue_comment" && (task.IssueNumber <= 0 || task.CommentID <= 0)) ||
 		(sourceType == "web" && (task.IssueNumber != 0 || task.CommentID != 0 || task.DeliveryID != "web_"+task.WorkloadRunID)) ||
-		(sourceType != "issue_comment" && sourceType != "web") ||
+		(sourceType == "github_actions" && (task.IssueNumber != 0 || task.CommentID != 0 || !strings.HasPrefix(task.DeliveryID, "gha_"))) ||
+		(sourceType != "issue_comment" && sourceType != "web" && sourceType != "github_actions") ||
 		task.DefaultBranch == "" || len(task.DefaultBranch) > 255 || strings.ContainsAny(task.DefaultBranch, "\\\r\n\x00") ||
 		!agentTaskCommitPattern.MatchString(task.CommitSHA) || task.CommitSHA != commitSHA ||
 		task.Title == "" || len(task.Title) > 1024 || len(task.Body) > 64<<10 || !agentTaskDigestPattern.MatchString(task.ContextSHA256) ||

@@ -152,7 +152,7 @@ func startVsockAgent() error {
 EOF
 CGO_ENABLED=0 GOOS=linux GOARCH="$guest_arch" go build -o "$run_dir/init" "$run_dir/init.go"
 CGO_ENABLED=0 GOOS=linux GOARCH="$guest_arch" go build -trimpath -ldflags="-s -w" \
-  -o "$run_dir/vsock-smoke-agent" ./cmd/hako-workspace-vsock-smoke-guest
+  -o "$run_dir/vsock-smoke-agent" ./cmd/guest/hako-workspace-vsock-smoke-guest
 disk_image="$run_dir/workspace-disk.raw"
 truncate -s 64M "$disk_image"
 mkfs.ext4 -q -F -L HAKO_WORKSPACE "$disk_image"

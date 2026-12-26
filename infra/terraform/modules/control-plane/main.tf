@@ -1006,6 +1006,8 @@ resource "aws_lambda_function" "api" {
       HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS              = var.default_workspace_runtime_class
       HAKO_WORKLOAD_RUNS_ENABLED                        = tostring(var.enable_workload_run_creation)
       HAKO_CODING_AGENT_RUNS_ENABLED                    = tostring(var.enable_coding_agent_run_creation)
+      HAKO_GITHUB_ACTIONS_CODING_AGENT_ENABLED          = tostring(var.enable_github_actions_coding_agent)
+      HAKO_GITHUB_ACTIONS_CODING_AGENT_WORKFLOW_REFS    = join(",", sort(tolist(var.github_actions_coding_agent_workflow_refs)))
       HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED            = tostring(var.enable_webhook_workload_triggers)
       HAKO_GITHUB_APP_MANAGEMENT_ENABLED                = tostring(var.enable_webhook_workload_triggers)
       HAKO_REPOSITORY_AUTHORIZATION_ENABLED             = tostring(var.enable_repository_authorization)
@@ -1071,6 +1073,8 @@ resource "aws_lambda_function" "api_image" {
       HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS              = var.default_workspace_runtime_class
       HAKO_WORKLOAD_RUNS_ENABLED                        = tostring(var.enable_workload_run_creation)
       HAKO_CODING_AGENT_RUNS_ENABLED                    = tostring(var.enable_coding_agent_run_creation)
+      HAKO_GITHUB_ACTIONS_CODING_AGENT_ENABLED          = tostring(var.enable_github_actions_coding_agent)
+      HAKO_GITHUB_ACTIONS_CODING_AGENT_WORKFLOW_REFS    = join(",", sort(tolist(var.github_actions_coding_agent_workflow_refs)))
       HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED            = tostring(var.enable_webhook_workload_triggers)
       HAKO_GITHUB_APP_MANAGEMENT_ENABLED                = tostring(var.enable_webhook_workload_triggers)
       HAKO_REPOSITORY_AUTHORIZATION_ENABLED             = tostring(var.enable_repository_authorization)
@@ -1914,6 +1918,16 @@ resource "aws_apigatewayv2_route" "public_healthz" {
   authorization_type = "NONE"
 }
 
+# GitHub authenticates this public route with an RS256 OIDC token checked by
+# the API against the exact reusable workflow and registered Tenant Repository.
+resource "aws_apigatewayv2_route" "github_actions_coding_agent" {
+  count              = var.enable_github_actions_coding_agent ? 1 : 0
+  api_id             = aws_apigatewayv2_api.control_plane.id
+  route_key          = "POST /v1/tenants/{tenant_id}/github/installations/{installation_id}/coding-agent/actions/runs"
+  target             = "integrations/${aws_apigatewayv2_integration.api_lambda.id}"
+  authorization_type = "NONE"
+}
+
 # GitHub authenticates webhook requests using the configured raw-body HMAC;
 # this path deliberately bypasses the Cognito JWT default route.
 resource "aws_apigatewayv2_route" "github_webhook" {
@@ -1971,6 +1985,15 @@ resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.control_plane.id
   name        = "$default"
   auto_deploy = true
+
+  dynamic "route_settings" {
+    for_each = var.enable_github_actions_coding_agent ? [true] : []
+    content {
+      route_key              = "POST /v1/tenants/{tenant_id}/github/installations/{installation_id}/coding-agent/actions/runs"
+      throttling_rate_limit  = var.github_actions_coding_agent_throttle_rate
+      throttling_burst_limit = var.github_actions_coding_agent_throttle_burst
+    }
+  }
 
   dynamic "route_settings" {
     for_each = var.tenant_github_webhook_enabled ? [true] : []

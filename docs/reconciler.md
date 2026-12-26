@@ -1,6 +1,6 @@
 # Workspace Reconciler
 
-`cmd/hako-reconciler` periodically expires stale Operations and compares each Workspace's Desired State with its Observed State. For a bounded batch of mismatches without a pending/running Operation, it creates a corrective Operation, an `operation.reconciled` event, and an `operation.requested` Outbox command in one database transaction. The existing Dispatcher then publishes that command to the Workspace's placed Resource Plane.
+`cmd/control-plane/hako-reconciler` periodically expires stale Operations and compares each Workspace's Desired State with its Observed State. For a bounded batch of mismatches without a pending/running Operation, it creates a corrective Operation, an `operation.reconciled` event, and an `operation.requested` Outbox command in one database transaction. The existing Dispatcher then publishes that command to the Workspace's placed Resource Plane.
 
 ## Stale Operation timeout
 
@@ -38,7 +38,7 @@ The retry delay prevents a tight loop but is not a retry budget. Maximum attempt
 The Reconciler uses `HAKO_DATABASE_URL` (local PostgreSQL) or `HAKO_DSQL_HOST` (Aurora DSQL), with AWS SDK default credentials for DSQL IAM authentication. Run it with:
 
 ```sh
-go run ./cmd/hako-reconciler
+go run ./cmd/control-plane/hako-reconciler
 ```
 
 `HAKO_RECONCILER_INTERVAL` defaults to `10s`; `HAKO_RECONCILER_FAILURE_DELAY` defaults to `1m`; `HAKO_RECONCILER_OPERATION_TIMEOUT` defaults to `30m`. It only updates Operation control state and creates Outbox commands. It does not execute AWS APIs or infer/change Workspace Observed State on timeout. A Resource Plane consumer/controller must execute commands and report transitions; until then, the Dispatcher can deliver queued work but Workspace state will not converge.

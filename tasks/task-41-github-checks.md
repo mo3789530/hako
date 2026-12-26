@@ -43,10 +43,10 @@ Publish Hako Job status to the exact GitHub Repository and immutable commit asso
   active integration/revision/generation and resolves legacy shared Runs only
   when every Tenant-owned pin field is absent; it never falls back between
   modes. The broker selects the exact repository from the active registry.
-- `cmd/hako-checks-consumer` wires the dedicated SQS queue, DSQL/PostgreSQL
+- `cmd/services/hako-checks-consumer` wires the dedicated SQS queue, DSQL/PostgreSQL
   store, Checks API and broker mTLS provider. Full `go test ./...` and scoped
   PostgreSQL integration tests for shared/owned identity resolution pass.
-- `cmd/hako-checks-consumer/Dockerfile` builds a static ARM64 non-root image for
+- `cmd/services/hako-checks-consumer/Dockerfile` builds a static ARM64 non-root image for
   ECS/Fargate; `make build-github-checks-consumer-image` produces it locally.
   It starts no user workload and requires only its private runtime
   configuration and certificate files. ECS injects PEM values from explicit

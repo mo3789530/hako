@@ -43,7 +43,7 @@ Control Plane.
   rejection, wrong content type/digest/length, failed temporary-file creation,
   failed atomic rename, and preservation of prior output with temporary-file
   cleanup. `downloadWorkloadArtifactExpected` is 80.8% statement-covered and
-  `cmd/hako` is 63.1% covered in the current local suite. Agent proposal CLI tests cover Run
+  `cmd/control-plane/hako` is 63.1% covered in the current local suite. Agent proposal CLI tests cover Run
   selection, private file permissions, and a mismatched ticket that must not
   contact the Gateway or replace an existing destination.
 - PostgreSQL integration covers authorized ticket issuance, requester/Tenant
@@ -61,7 +61,7 @@ that follows the complete Run lookup → Tenant/Run identity check → unique
 proposal selection → metadata-bound ticket → Gateway stream path. It verifies
 the saved bytes and user-facing untrusted-source label. Negative cases for a
 foreign Tenant, non-successful Run, or missing proposal stop before requesting
-an artifact ticket. `go test ./cmd/hako -count=1 -coverprofile=...` passes;
+an artifact ticket. `go test ./cmd/control-plane/hako -count=1 -coverprofile=...` passes;
 the CLI package reports 65.7% statement coverage and the public command wrapper
 is 100% covered. This is local CLI/API/Gateway contract evidence only.
 

@@ -216,6 +216,18 @@ variable "enable_coding_agent_run_creation" {
   default     = false
 }
 
+variable "enable_github_actions_coding_agent" {
+  description = "Expose the GitHub Actions OIDC Coding Agent ingress after the AgentCore worker/runtime and tenant credential path are ready."
+  type        = bool
+  default     = false
+}
+
+variable "github_actions_coding_agent_workflow_refs" {
+  description = "Exact OIDC job_workflow_ref allowlist for the Hako reusable workflow, pinned to a release tag or commit SHA."
+  type        = set(string)
+  default     = []
+}
+
 variable "enable_repository_authorization" {
   description = "Enforce current team and direct repository grants after staging access assignments are ready."
   type        = bool

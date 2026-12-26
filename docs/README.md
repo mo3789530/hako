@@ -5,13 +5,15 @@ Hakoの文書を、読む目的ごとにまとめた入口です。実装の現�
 ## まず読む
 
 1. [Hakoアーキテクチャ概要](../README.md) — システム全体と主要コンポーネント
-2. [開発環境](development.md) — ローカル開発、テスト、Terraform検証
-3. 関心のある領域の設計・運用文書 — 以下の分類から選択
-4. [ADR一覧](#設計判断adr) — 採用した設計判断とその理由
+2. [実装状況のまとめ](implementation-summary.md) — 現在のRuntimeと受け入れゲート
+3. [開発環境](development.md) — ローカル開発、テスト、Terraform検証
+4. 関心のある領域の設計・運用文書 — 以下の分類から選択
+5. [ADR一覧](#設計判断adr) — 採用した設計判断とその理由
 
 ## システム設計と開発
 
 - [Control Plane API契約](api-contract.md)
+- [Repository scripts案内](../scripts/README.md)
 - [API GatewayとGo Lambda](api-gateway-lambda.md)
 - [Control Plane Terraform](control-plane-terraform.md)
 - [Terraform modules](terraform-modules.md)
@@ -34,6 +36,7 @@ Hakoの文書を、読む目的ごとにまとめた入口です。実装の現�
 
 ## Workspaceと開発環境
 
+- [Local Workspace with Cloud Hypervisor](local-workspace-cloud-hypervisor.md)
 - [Workspace作成フロー](workspace-create-flow.md)
 - [Workspace lifecycle API](workspace-lifecycle-api.md)
 - [Workspace上限と閲覧権限](workspace-limits-and-visibility.md)
@@ -74,6 +77,7 @@ Hakoの文書を、読む目的ごとにまとめた入口です。実装の現�
 - [GitHub Checks API integration](github-checks.md)
 - [Actions Runner startup queue](actions-runner-startup-queue.md)
 - [Hako Coding Agent Platform](coding-agent-platform.md)
+- [GitHub Actions Coding Agent workflow](github-actions-coding-agent.md)
 - [Workload Agent MicroVM image](workload-agent-image.md)
 - [Workload Controller deployment](workload-controller-deployment.md)
 - [Claude Code Action contract](claude-code-action.md)

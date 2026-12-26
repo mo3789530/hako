@@ -73,7 +73,7 @@ HTTP serving/shutdown loop is isolated behind an injected listener/context and
 tested for invalid configuration, graceful cancellation, and unexpected
 listener closure. Bootstrap key tests reject missing/empty/oversized files,
 private keys, non-Ed25519 keys, malformed DER/PEM, trailing content, and unsafe
-paths. `go test -race ./cmd/hako-actions-runner-guest` reports 54.2% package
+paths. `go test -race ./cmd/guest/hako-actions-runner-guest` reports 54.2% package
 coverage, with the key loader and default resolver fully covered. The focused
 PostgreSQL Actions Runner lifecycle integration suite passes; this remains
 local process evidence, not a Lambda MicroVM or production signal-delivery test.

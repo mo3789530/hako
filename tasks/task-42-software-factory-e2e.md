@@ -26,7 +26,7 @@ cancel. It verifies Tenant-scoped routes, Bearer auth, immutable lowercase
 commit SHA/ref/timeout payloads, idempotency key propagation, pagination, and
 the asynchronous `202 Accepted` cancel contract. The test uses only a local
 fake API and synthetic CLI token; it does not schedule a real Workload or call
-AWS. `go test ./cmd/hako -cover` reports 48.4% statement coverage.
+AWS. `go test ./cmd/control-plane/hako -cover` reports 48.4% statement coverage.
 
 ## Poisoned Workload message / DLQ handling (2026-10-24)
 

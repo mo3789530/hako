@@ -7,7 +7,7 @@ persisted with Run state changes. The dispatcher routes those events to the
 dedicated queue when configured. `internal/githubchecks.Consumer` reloads the
 Run-pinned state, uses a credential provider, calls GitHub, persists the
 returned Check ID, and acks only after DB success. The new broker mTLS endpoint,
-credential provider, and `cmd/hako-checks-consumer` executable are locally wired
+credential provider, and `cmd/services/hako-checks-consumer` executable are locally wired
 and covered by unit, mTLS, and PostgreSQL fake-GitHub delivery/replay tests. They
 are not deployed. Keep the feature unavailable to production until the dedicated
 queue, IAM, DLQ/redrive and alarm configuration are deployed and reviewed.

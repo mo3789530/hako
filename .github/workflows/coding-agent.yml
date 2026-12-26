@@ -1,0 +1,104 @@
+name: Hako Coding Agent
+
+on:
+  workflow_call:
+    inputs:
+      api_url:
+        description: Hako Control Plane base URL
+        required: true
+        type: string
+      tenant_id:
+        description: Hako Tenant containing this registered GitHub Repository
+        required: true
+        type: string
+      installation_id:
+        description: Hako GitHub App Installation registered for this Tenant and Repository
+        required: true
+        type: string
+      task:
+        description: Task for the Coding Agent
+        required: true
+        type: string
+    outputs:
+      run_id:
+        description: Hako Workload Run ID
+        value: ${{ jobs.create_run.outputs.run_id }}
+
+jobs:
+  create_run:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    outputs:
+      run_id: ${{ steps.create.outputs.run_id }}
+    steps:
+      - name: Create Hako Coding Agent Run
+        id: create
+        shell: bash
+        env:
+          HAKO_API_URL: ${{ inputs.api_url }}
+          HAKO_TENANT_ID: ${{ inputs.tenant_id }}
+          HAKO_GITHUB_INSTALLATION_ID: ${{ inputs.installation_id }}
+          HAKO_CODING_AGENT_TASK: ${{ inputs.task }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          async function main() {
+            const apiBase = new URL(process.env.HAKO_API_URL);
+            const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(apiBase.hostname);
+            if (apiBase.username || apiBase.password || apiBase.search || apiBase.hash ||
+                (apiBase.protocol !== 'https:' && !(apiBase.protocol === 'http:' && loopback))) {
+              throw new Error('HAKO_API_URL must use HTTPS (HTTP is allowed for loopback development)');
+            }
+            if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(process.env.HAKO_TENANT_ID) ||
+                !/^[1-9][0-9]{0,18}$/.test(process.env.HAKO_GITHUB_INSTALLATION_ID) ||
+                !process.env.HAKO_CODING_AGENT_TASK?.trim()) {
+              throw new Error('Tenant, Installation, and task inputs are required');
+            }
+
+            const requestURL = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+            const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+            if (!requestURL || !requestToken) throw new Error('GitHub Actions OIDC is unavailable; grant id-token: write');
+            const oidcURL = new URL(requestURL);
+            oidcURL.searchParams.set('audience', 'hako.coding-agent.run');
+            const oidcResponse = await fetch(oidcURL, {
+              headers: { authorization: `Bearer ${requestToken}`, accept: 'application/json' },
+              signal: AbortSignal.timeout(15000),
+              redirect: 'error',
+            });
+            if (!oidcResponse.ok) throw new Error(`GitHub OIDC token request failed (${oidcResponse.status})`);
+            const oidcPayload = await oidcResponse.json();
+            if (typeof oidcPayload.value !== 'string' || oidcPayload.value.length < 100) {
+              throw new Error('GitHub OIDC token response was invalid');
+            }
+
+            apiBase.pathname = `${apiBase.pathname.replace(/\/+$/, '')}/v1/tenants/${encodeURIComponent(process.env.HAKO_TENANT_ID)}/github/installations/${encodeURIComponent(process.env.HAKO_GITHUB_INSTALLATION_ID)}/coding-agent/actions/runs`;
+            const response = await fetch(apiBase, {
+              method: 'POST',
+              headers: {
+                authorization: `Bearer ${oidcPayload.value}`,
+                'content-type': 'application/json',
+                accept: 'application/json',
+              },
+              body: JSON.stringify({ task: process.env.HAKO_CODING_AGENT_TASK }),
+              signal: AbortSignal.timeout(20000),
+              redirect: 'error',
+            });
+            const responseText = await response.text();
+            if (responseText.length > 128 * 1024) throw new Error('Hako API response was too large');
+            let result;
+            try { result = JSON.parse(responseText); } catch { result = undefined; }
+            if (response.status !== 202 || typeof result?.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(result.id)) {
+              const code = typeof result?.error?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(result.error.code) ? result.error.code : 'request_failed';
+              throw new Error(`Hako Coding Agent Run creation failed (${response.status}, ${code})`);
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `run_id=${result.id}\n`, { encoding: 'utf8', mode: 0o600 });
+            console.log(`Hako Coding Agent Run accepted: ${result.id}`);
+          }
+
+          main().catch((error) => {
+            console.error(error instanceof Error ? error.message : 'Hako Coding Agent Run creation failed');
+            process.exitCode = 1;
+          });
+          NODE

@@ -162,4 +162,4 @@ The Workspace Service reservation usage renderer also rejects missing identity,
 negative usage, and non-positive limits before writing, and returns output
 writer failures. Its table-driven validation tests now bring both
 `writeTenantUsage` and `writeWorkspaceServiceResourceUsage` to 100% statement
-coverage; the complete `cmd/hako` package remains at 72.0%.
+coverage; the complete `cmd/control-plane/hako` package remains at 72.0%.

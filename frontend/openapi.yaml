@@ -291,6 +291,46 @@ paths:
           description: Coding Agent Run creation is disabled
         '500':
           $ref: '#/components/responses/ServerError'
+  /v1/tenants/{tenant_id}/github/installations/{installation_id}/coding-agent/actions/runs:
+    post:
+      operationId: createGitHubActionsCodingAgentRun
+      summary: Create a Coding Agent Run from the Hako reusable workflow
+      description: Authenticates a GitHub Actions OIDC token with the fixed Hako audience and exact configured job_workflow_ref allowlist. The token repository ID must match the selected Tenant GitHub Installation, the caller workflow must run on the registered default branch, and Factory/model access must be enabled. Only the AgentCore/Hako/Direct combination is accepted. The OIDC token is never persisted.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: installation_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitHubActionsCodingAgentRunCreateRequest'
+      responses:
+        '202':
+          description: Agent Run accepted for scheduling
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadRun'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Repository capability, run identity, or Tenant quota conflict
+        '503':
+          description: GitHub Actions Coding Agent Run creation or OIDC verification is disabled
+        '500':
+          $ref: '#/components/responses/ServerError'
   /v1/tenants/{tenant_id}/workload-runs:
     get:
       operationId: listWorkloadRuns
@@ -1163,6 +1203,15 @@ components:
         subprocess:
           type: string
           enum: [direct]
+    GitHubActionsCodingAgentRunCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [task]
+      properties:
+        task:
+          type: string
+          minLength: 1
+          maxLength: 65536
     WorkloadKind:
       type: string
       enum: [job, agent, preview]

@@ -36,6 +36,8 @@ module "control_plane" {
   enable_github_checks_delivery                   = var.enable_github_checks_delivery
   enable_workload_run_creation                    = var.enable_workload_run_creation
   enable_coding_agent_run_creation                = var.enable_coding_agent_run_creation
+  enable_github_actions_coding_agent              = var.enable_github_actions_coding_agent
+  github_actions_coding_agent_workflow_refs       = var.github_actions_coding_agent_workflow_refs
   enable_webhook_workload_triggers                = var.enable_webhook_workload_triggers
   enable_repository_authorization                 = var.enable_repository_authorization
   github_checks_queue_visibility_timeout_seconds  = var.github_checks_queue_visibility_timeout_seconds

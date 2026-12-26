@@ -30,7 +30,7 @@ export HAKO_COGNITO_DOMAIN='https://<your-cognito-domain>.auth.<region>.amazonco
 export HAKO_COGNITO_CLIENT_ID='<public-app-client-id>'
 # Optional; must also be registered in the Cognito app client.
 export HAKO_COGNITO_CALLBACK_URL='http://127.0.0.1:53682/callback'
-go run ./cmd/hako login
+go run ./cmd/control-plane/hako login
 ```
 
 The CLI requests `openid email profile hako/api` by default. The Control Plane Terraform module creates the `hako/api` resource-server scope and an app client that allows it. Retrieve the generated client ID with `tofu -chdir=infra/terraform/environments/dev/control-plane output -raw cognito_app_client_id`, then use that value for `HAKO_COGNITO_CLIENT_ID`. The User Pool domain remains separately configured and is supplied as `HAKO_COGNITO_DOMAIN`.
@@ -41,14 +41,14 @@ To run and call the local API handler, configure the same issuer and client ID f
 export HAKO_COGNITO_ISSUER='https://cognito-idp.<region>.amazonaws.com/<userPoolId>'
 export HAKO_COGNITO_CLIENT_ID='<public-app-client-id>'
 export HAKO_API_LISTEN_ADDR='127.0.0.1:8080'
-go run ./cmd/hako-api
+go run ./cmd/control-plane/hako-api
 ```
 
 In another terminal, after `hako login`, run:
 
 ```sh
 export HAKO_API_URL='http://127.0.0.1:8080'
-go run ./cmd/hako api health
+go run ./cmd/control-plane/hako api health
 ```
 
 The CLI sends the access token as a bearer credential and prints no token material. `HAKO_API_URL` permits plain HTTP only for loopback development addresses; non-loopback endpoints must use HTTPS.
@@ -56,7 +56,7 @@ The CLI sends the access token as a bearer credential and prints no token materi
 To submit an asynchronous Workspace create request, configure the tenant and server-side default Placement/Image as described in [development](development.md), then run:
 
 ```sh
-go run ./cmd/hako create tenant_123 api-dev
+go run ./cmd/control-plane/hako create tenant_123 api-dev
 ```
 
 The CLI generates an `Idempotency-Key` and prints it with the result. If the response is ambiguous, reuse that key for the same request with `--idempotency-key <key>`; a different request must use a new key. A quota overflow is reported as `workspace_quota_exceeded` (HTTP 409); the limit is ten non-deleted Workspaces per Tenant.

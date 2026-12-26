@@ -76,7 +76,7 @@ APIのCognito access token検証とAPI Gateway HTTP API authorizerの設定・�
 
 API GatewayからGo Lambdaへのproxy route、Gateway側`hako/api` scope、Go binary packagingは[API Gateway Lambda](api-gateway-lambda.md)を参照してください。Control Plane Terraformは`make build-api-lambda`のartifactからLambda Function/Roleを作成します。Aurora DSQLの`hako_api` DB Role/IAM mappingはmigration adminで一度だけbootstrapする必要があります。
 
-Go APIはEcho v5で実装しており、`cmd/hako-api`から起動できます。API起動時にはDB接続が必要です。ローカルでは常時起動のPodman PostgreSQLにmigrationを適用し、`HAKO_DATABASE_URL`を設定します。本番Aurora DSQLでは`HAKO_DSQL_HOST`と`AWS_REGION`、実行IAM Roleを使用します。両方の接続方式を同時に指定すると起動を拒否します。
+Go APIはEcho v5で実装しており、`cmd/control-plane/hako-api`から起動できます。API起動時にはDB接続が必要です。ローカルでは常時起動のPodman PostgreSQLにmigrationを適用し、`HAKO_DATABASE_URL`を設定します。本番Aurora DSQLでは`HAKO_DSQL_HOST`と`AWS_REGION`、実行IAM Roleを使用します。両方の接続方式を同時に指定すると起動を拒否します。
 
 `GET /healthz`は認証不要の最小liveness probeです。`GET /v1/health`には有効なCognito access tokenと`hako/api` scopeが必要です。`GET /v1/tenants/{tenant_id}/membership`は検証済みCognito `sub`をHako Userへ対応付け、Tenant Membershipを強制します。CLIの`hako api health`と`hako tenant membership <tenant-id>`はOS credential storeからaccess tokenを読み、`HAKO_API_URL`へ送ります。local HTTPはloopbackだけ許可し、期限切れtokenは自動refreshせず再ログインを案内します。認可の詳細は[Cognito CLI login](cognito-cli-login.md)と[Tenant identity/RBAC](tenant-identity-and-rbac.md)を参照してください。
 
@@ -86,9 +86,9 @@ Workspace一覧・取得は`GET /v1/tenants/{tenant_id}/workspaces`と`GET /v1/t
 
 停止・再開・削除は`POST /v1/tenants/{tenant_id}/workspaces/{workspace_id}/actions`へ`suspend`、`resume`、`delete`を送る非同期Operationです。CLIは`hako suspend|resume|delete <tenant-id> <workspace-id>`を提供し、通信失敗時に再試行できるようIdempotency-Keyを表示します。APIの`202 Accepted`は要求の永続化を示します。Fake Runtimeを接続するとOperation結果とObserved StateをDBへ反映できますが、実MicroVMの停止・再開・削除は未実装です。QuotaはObserved Stateが`deleted`になるまで保持されます。状態条件、認可、現状の境界は[Workspace lifecycle API](workspace-lifecycle-api.md)を参照してください。
 
-Transactional Outboxはローカルでは`go run ./cmd/hako-dispatcher`がpollし、AWS環境ではopt-inの`cmd/hako-dispatcher-lambda`をEventBridgeで毎分起動できます。複数Resource Plane環境ではDispatcher/Result Consumerのprocess版に`HAKO_RESOURCE_PLANE_MANIFEST=config/resource-planes.json`、Dispatcher Lambdaには`HAKO_RESOURCE_PLANE_MANIFEST_JSON`を設定します。DispatcherはQueueごとにAWS Regionを設定したSQS clientでpublishし、Result ConsumerはQueueごとにlong poll workerを起動します。Dispatcherには各command Queueの`sqs:SendMessage`、Result Consumerには各result Queueのreceive/delete権限が必要です。process版はDispatcherの`HAKO_RESOURCE_PLANE_QUEUE_URLS`、Result Consumerの`HAKO_OPERATION_RESULT_QUEUE_URL`でも利用できます。Lambdaのartifact、Terraform適用順、IAM/DSQL前提は[Outbox Dispatcher](outbox-dispatcher.md)を参照してください。commandをFake Runtimeで処理する場合は`go run ./cmd/hako-fake-resource-controller`を別プロセスで起動し、対象Planeのcommand/result Queue URLとResource Plane IDを設定します。Fake Controllerは実AWSリソースを操作せず、Control PlaneのDBにも接続しません。必要IAM権限や結果契約は[Fake Resource Controller](fake-resource-controller.md)と[Operation Result Consumer](operation-results.md)を参照してください。
+Transactional Outboxはローカルでは`go run ./cmd/control-plane/hako-dispatcher`がpollし、AWS環境ではopt-inの`cmd/aws/hako-dispatcher-lambda`をEventBridgeで毎分起動できます。複数Resource Plane環境ではDispatcher/Result Consumerのprocess版に`HAKO_RESOURCE_PLANE_MANIFEST=config/resource-planes.json`、Dispatcher Lambdaには`HAKO_RESOURCE_PLANE_MANIFEST_JSON`を設定します。DispatcherはQueueごとにAWS Regionを設定したSQS clientでpublishし、Result ConsumerはQueueごとにlong poll workerを起動します。Dispatcherには各command Queueの`sqs:SendMessage`、Result Consumerには各result Queueのreceive/delete権限が必要です。process版はDispatcherの`HAKO_RESOURCE_PLANE_QUEUE_URLS`、Result Consumerの`HAKO_OPERATION_RESULT_QUEUE_URL`でも利用できます。Lambdaのartifact、Terraform適用順、IAM/DSQL前提は[Outbox Dispatcher](outbox-dispatcher.md)を参照してください。commandをFake Runtimeで処理する場合は`go run ./cmd/local/hako-fake-resource-controller`を別プロセスで起動し、対象Planeのcommand/result Queue URLとResource Plane IDを設定します。Fake Controllerは実AWSリソースを操作せず、Control PlaneのDBにも接続しません。必要IAM権限や結果契約は[Fake Resource Controller](fake-resource-controller.md)と[Operation Result Consumer](operation-results.md)を参照してください。
 
-Workspace Reconcilerは`go run ./cmd/hako-reconciler`で起動します。Desired/Observed Stateがずれ、pending/running Operationがなく、直近のterminal Operationからfailure delayが経過しているWorkspaceに対してcorrective Operationを作り、Outboxへ積みます。既定poll intervalは`10s`、failure delayは`1m`です。Fake Resource Controllerと結果Queue Consumerを組み合わせると結果はControl Planeへ反映されます。詳細は[Workspace Reconciler](reconciler.md)を参照してください。
+Workspace Reconcilerは`go run ./cmd/control-plane/hako-reconciler`で起動します。Desired/Observed Stateがずれ、pending/running Operationがなく、直近のterminal Operationからfailure delayが経過しているWorkspaceに対してcorrective Operationを作り、Outboxへ積みます。既定poll intervalは`10s`、failure delayは`1m`です。Fake Resource Controllerと結果Queue Consumerを組み合わせると結果はControl Planeへ反映されます。詳細は[Workspace Reconciler](reconciler.md)を参照してください。
 
 ローカルAPIの最小起動例:
 
@@ -102,7 +102,7 @@ export HAKO_DEFAULT_WORKSPACE_IMAGE='hako/go:latest'
 # Seed once in the local development database; this is configuration data, not a secret.
 psql "$HAKO_DATABASE_URL" -c "INSERT INTO resource_planes (id, provider, region, capabilities_json) VALUES ('rp-local', 'aws', 'ap-northeast-1', '[\"microvm\"]') ON CONFLICT (id) DO NOTHING"
 psql "$HAKO_DATABASE_URL" -c "INSERT INTO resource_plane_status (resource_plane_id, status, updated_at) VALUES ('rp-local', 'active', now()) ON CONFLICT (resource_plane_id) DO UPDATE SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at"
-go run ./cmd/hako-api
+go run ./cmd/control-plane/hako-api
 ```
 
 CLI側は`HAKO_API_URL='http://127.0.0.1:8080'`を設定してから実行します。

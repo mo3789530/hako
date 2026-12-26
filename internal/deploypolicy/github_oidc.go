@@ -10,6 +10,8 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,10 +20,11 @@ import (
 )
 
 const (
-	GitHubIssuer     = "https://token.actions.githubusercontent.com"
-	GitHubJWKSURL    = GitHubIssuer + "/.well-known/jwks"
-	maxOIDCTokenSize = 64 << 10
-	maxOIDCJWKSSize  = 1 << 20
+	GitHubIssuer        = "https://token.actions.githubusercontent.com"
+	GitHubJWKSURL       = GitHubIssuer + "/.well-known/jwks"
+	CodingAgentAudience = "hako.coding-agent.run"
+	maxOIDCTokenSize    = 64 << 10
+	maxOIDCJWKSSize     = 1 << 20
 )
 
 var (
@@ -111,6 +114,62 @@ func (v *GitHubVerifier) Verify(ctx context.Context, token string, policy Policy
 	if v == nil || len(token) == 0 || len(token) > maxOIDCTokenSize || policy.Validate() != nil || !policy.Enabled || !validRepository(repository) || repositoryID <= 0 {
 		return Claims{}, ErrInvalidToken
 	}
+	claims, err := v.verifySignedToken(ctx, token)
+	if err != nil {
+		return Claims{}, err
+	}
+	if claims.Repository != repository || claims.RepositoryID != fmt.Sprint(repositoryID) || claims.Environment == "" ||
+		!exactAudience(claims.Audience, policy.Audience) {
+		return Claims{}, ErrInvalidToken
+	}
+	if !contains(policy.AllowedRefs, claims.Ref) || !contains(policy.Environments, claims.Environment) ||
+		!contains(policy.AllowedWorkflowRefs, claims.WorkflowRef) ||
+		(claims.JobWorkflowRef != "" && !contains(policy.AllowedWorkflowRefs, claims.JobWorkflowRef)) ||
+		!validSubject(&claims, repository) ||
+		(claims.EventName != "push" && claims.EventName != "workflow_dispatch") {
+		return Claims{}, ErrInvalidToken
+	}
+	return claims, nil
+}
+
+// VerifyCodingAgentRun authenticates the Hako reusable workflow independently
+// from Cognito. The workflow ref is an operator-configured exact allowlist;
+// the caller repository and run identity come only from the signed token.
+func (v *GitHubVerifier) VerifyCodingAgentRun(ctx context.Context, token string, allowedWorkflowRefs []string) (Claims, error) {
+	if v == nil || ValidateCodingAgentWorkflowRefs(allowedWorkflowRefs) != nil {
+		return Claims{}, ErrInvalidToken
+	}
+	claims, err := v.verifySignedToken(ctx, token)
+	if err != nil {
+		return Claims{}, err
+	}
+	if !exactAudience(claims.Audience, CodingAgentAudience) || claims.EventName != "workflow_dispatch" ||
+		!contains(allowedWorkflowRefs, claims.JobWorkflowRef) || !validCallerWorkflowRef(claims) ||
+		!validSubjectForRef(claims) || !validPositiveDecimal(claims.RunID) || !validPositiveDecimal(claims.RunAttempt) {
+		return Claims{}, ErrInvalidToken
+	}
+	return claims, nil
+}
+
+// ValidateCodingAgentWorkflowRefs requires a sorted, unique exact allowlist
+// of Hako reusable workflow refs. A moving branch can be used deliberately,
+// but deployments should normally pin a release tag or commit SHA.
+func ValidateCodingAgentWorkflowRefs(values []string) error {
+	if len(values) == 0 || len(values) > MaxWorkflows {
+		return ErrInvalid
+	}
+	for i, value := range values {
+		if !validCodingAgentWorkflowRef(value) || (i > 0 && values[i-1] >= value) {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+
+func (v *GitHubVerifier) verifySignedToken(ctx context.Context, token string) (Claims, error) {
+	if v == nil || len(token) == 0 || len(token) > maxOIDCTokenSize {
+		return Claims{}, ErrInvalidToken
+	}
 	claims := &Claims{}
 	keyFetchFailed := false
 	parsed, err := jwt.ParseWithClaims(token, claims, func(parsed *jwt.Token) (any, error) {
@@ -135,19 +194,44 @@ func (v *GitHubVerifier) Verify(ctx context.Context, token string, policy Policy
 		return Claims{}, ErrInvalidToken
 	}
 	if parsed == nil || !parsed.Valid || claims.Subject == "" || claims.IssuedAt == nil || claims.ExpiresAt == nil ||
-		claims.Repository != repository || claims.RepositoryID != fmt.Sprint(repositoryID) || claims.RepositoryOwner == "" || claims.RepositoryOwnerID == "" ||
-		claims.Ref == "" || !validCommitSHA(claims.SHA) || claims.Environment == "" || claims.WorkflowRef == "" || claims.EventName == "" || claims.RunID == "" || claims.RunAttempt == "" ||
-		!exactAudience(claims.Audience, policy.Audience) {
-		return Claims{}, ErrInvalidToken
-	}
-	if !contains(policy.AllowedRefs, claims.Ref) || !contains(policy.Environments, claims.Environment) ||
-		!contains(policy.AllowedWorkflowRefs, claims.WorkflowRef) ||
-		(claims.JobWorkflowRef != "" && !contains(policy.AllowedWorkflowRefs, claims.JobWorkflowRef)) ||
-		!validSubject(claims, repository) ||
-		(claims.EventName != "push" && claims.EventName != "workflow_dispatch") {
+		!validRepository(claims.Repository) || !validPositiveDecimal(claims.RepositoryID) || claims.RepositoryOwner == "" ||
+		!validPositiveDecimal(claims.RepositoryOwnerID) || !validCommitSHA(claims.SHA) || claims.Ref == "" ||
+		claims.WorkflowRef == "" || claims.EventName == "" || claims.RunID == "" || claims.RunAttempt == "" {
 		return Claims{}, ErrInvalidToken
 	}
 	return *claims, nil
+}
+
+var codingAgentWorkflowRefPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@(refs/(heads|tags)/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}|[0-9a-f]{40})$`)
+var callerWorkflowRefPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@refs/heads/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$`)
+
+func validCodingAgentWorkflowRef(value string) bool {
+	return len(value) <= 512 && codingAgentWorkflowRefPattern.MatchString(value) &&
+		!strings.Contains(value, "..") && !strings.Contains(value, "//")
+}
+
+func validCallerWorkflowRef(claims Claims) bool {
+	if !callerWorkflowRefPattern.MatchString(claims.WorkflowRef) || strings.Contains(claims.WorkflowRef, "..") || strings.Contains(claims.WorkflowRef, "//") {
+		return false
+	}
+	parts := strings.SplitN(claims.Repository, "/", 2)
+	return len(parts) == 2 && strings.HasPrefix(claims.WorkflowRef, claims.Repository+"/.github/workflows/") &&
+		strings.HasSuffix(claims.WorkflowRef, "@"+claims.Ref) && claims.Ref != ""
+}
+
+func validSubjectForRef(claims Claims) bool {
+	parts := strings.SplitN(claims.Repository, "/", 2)
+	if len(parts) != 2 || claims.RepositoryOwner != parts[0] || !strings.HasPrefix(claims.Ref, "refs/heads/") {
+		return false
+	}
+	legacy := "repo:" + claims.Repository + ":ref:" + claims.Ref
+	immutable := "repo:" + parts[0] + "@" + claims.RepositoryOwnerID + "/" + parts[1] + "@" + claims.RepositoryID + ":ref:" + claims.Ref
+	return claims.Subject == legacy || claims.Subject == immutable
+}
+
+func validPositiveDecimal(value string) bool {
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	return err == nil && parsed > 0 && strconv.FormatInt(parsed, 10) == value
 }
 
 func validCommitSHA(value string) bool {

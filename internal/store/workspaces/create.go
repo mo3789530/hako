@@ -43,6 +43,7 @@ type CreateInput struct {
 	Image                   string
 	Region                  string
 	RequiredCapabilities    []string
+	Provider                string
 	// ResourcePlaneID optionally pins placement for internal/bootstrap callers.
 	// API requests leave it empty so the scheduler chooses an eligible plane.
 	ResourcePlaneID domain.ResourcePlaneID
@@ -191,6 +192,7 @@ func Create(ctx context.Context, pool transaction.Beginner, input CreateInput, p
 				}
 			}
 			placementPolicy := scheduler.Policy{
+				Provider:        input.Provider,
 				TenantID:        input.TenantID,
 				ResourcePlaneID: input.ResourcePlaneID,
 				RuntimeClass:    input.RuntimeClass,

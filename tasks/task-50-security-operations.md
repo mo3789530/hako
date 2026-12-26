@@ -227,7 +227,7 @@ Task 98 PID 1 Guest found that its process-exit line formatted the wrapped
 startup error, including an executable path and OS error detail. Guest init now
 logs only a bounded `failure_class=guest_init` stage label; the wrapped cause is
 not copied to the serial console. Regression tests prove arbitrary path/token
-text is omitted. `go test ./cmd/hako-local-workspace-guest-init -count=1`, its
+text is omitted. `go test ./cmd/guest/hako-local-workspace-guest-init -count=1`, its
 race run, and `git diff --check` pass. The EACCES cause was later isolated to the packaged root directory mode and fixed under Task 98; diagnostic details remain outside production Guest logs.
 
 Local static-analysis follow-up (2026-11-22): the new AgentCore SDK dependency

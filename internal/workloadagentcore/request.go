@@ -43,7 +43,7 @@ type InvocationRequest struct {
 
 type runtimeInvocationEnvelope struct {
 	SchemaVersion int                `json:"schema_version"`
-	Subprocess     SubprocessSpec     `json:"subprocess,omitempty"`
+	Subprocess    SubprocessSpec     `json:"subprocess,omitempty"`
 	Attempt       runtimeAttemptPins `json:"attempt"`
 	Task          string             `json:"task"`
 	SourceArchive string             `json:"source_archive_base64"`

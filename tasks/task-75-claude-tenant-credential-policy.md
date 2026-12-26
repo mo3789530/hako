@@ -47,5 +47,5 @@ Added local CLI tests for empty/unknown actions, missing Tenant login, missing
 API origin, and Tenant authorization denial. The denial test confirms the
 server's bounded error code is propagated without any credential value. Both
 `parseModelCredentialCLI` and `manageModelCredentialCLI` now have 100% statement
-coverage; `cmd/hako` reports 72.4%. All requests use synthetic credentials and
+coverage; `cmd/control-plane/hako` reports 72.4%. All requests use synthetic credentials and
 a local HTTP server; no Secret or AWS API is accessed.

@@ -48,7 +48,7 @@ healthy Services in the Workspace's current Lambda MicroVM allocation.
 
 ## Verification
 
-- `go test -p=1 ./internal/store/services ./internal/api ./internal/workspacesession ./internal/workspacegateway ./cmd/hako-workspace-gateway -count=1`
+- `go test -p=1 ./internal/store/services ./internal/api ./internal/workspacesession ./internal/workspacegateway ./cmd/services/hako-workspace-gateway -count=1`
 - `go test -p=1 ./internal/workspacesession -cover -count=1`
 - `HAKO_TEST_DATABASE_URL=... go test -p=1 -tags=integration ./internal/api -run '^TestResourcePlaneWorkspacePortAuthorizationUsesHealthyCurrentServices$' -count=1`
 

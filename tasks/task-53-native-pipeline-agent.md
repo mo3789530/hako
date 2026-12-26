@@ -2,7 +2,7 @@
 
 ## 2026-10-25 follow-up: scheduled Agent Issue batch composition
 
-`cmd/hako-webhook-processor-lambda` can now run the Issue-to-Agent inbox
+`cmd/aws/hako-webhook-processor-lambda` can now run the Issue-to-Agent inbox
 processor alongside its repository webhook batch. It is disabled by default
 and requires `HAKO_AGENT_ISSUE_COMMANDS_ENABLED`,
 `HAKO_WORKLOAD_RUNS_ENABLED`, and `HAKO_NATIVE_AGENT_ENABLED` to be explicitly
@@ -262,7 +262,7 @@ it does not establish the target MicroVM kernel, mount, or Agent runtime gates.
 
 ## Guest process composition (2026-10-25)
 
-- `cmd/hako-agent` now composes the bounded Native Agent model loop and fixed
+- `cmd/guest/hako-agent` now composes the bounded Native Agent model loop and fixed
   offline Go test verifier only when the image/operator explicitly sets
   `HAKO_NATIVE_AGENT_ENABLED=true` and a supported fixed
   `HAKO_NATIVE_AGENT_MODEL`. The default remains disabled and the normal
@@ -581,7 +581,7 @@ deployed recovery scheduling and Lambda MicroVM termination remain unverified.
   `/sys/fs/cgroup`; no cgroup is created during startup. The host used for
   these tests has a read-only cgroup mount for this user, so effective kernel
   enforcement remains a target-MicroVM gate. Agent scheduling stays disabled.
-- `go test -p=1 ./internal/workloadagent ./cmd/hako-agent ./internal/workloadcontroller -count=1` passes. Tests cover catalog-budget subtraction, invalid budgets, cgroup event parsing, and rejection when a usable cgroup v2 hierarchy is absent.
+- `go test -p=1 ./internal/workloadagent ./cmd/guest/hako-agent ./internal/workloadcontroller -count=1` passes. Tests cover catalog-budget subtraction, invalid budgets, cgroup event parsing, and rejection when a usable cgroup v2 hierarchy is absent.
 
 ## Process identity isolation (2026-10-24)
 
@@ -742,5 +742,5 @@ The successful local HTTP test still asserts `execution_enabled=false` and
 checks the exact Tenant/Installation/Repository route and request body.
 `parseGitHubRepositoryAgentModelAccessCLI` and
 `manageGitHubRepositoryAgentModelAccessCLI` each have 100% statement coverage;
-`cmd/hako` reports 72.5%. No Native Agent scheduling or external service was
+`cmd/control-plane/hako` reports 72.5%. No Native Agent scheduling or external service was
 enabled.

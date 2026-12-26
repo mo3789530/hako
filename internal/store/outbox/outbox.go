@@ -31,17 +31,30 @@ type Event struct {
 // reclaimed after a crashed dispatcher; deliveries are consequently at least
 // once and consumers must deduplicate using Event.ID / Operation ID.
 func Claim(ctx context.Context, pool transaction.Beginner, policy transaction.Policy, limit int, leaseDuration time.Duration, now time.Time) ([]Event, error) {
-	return claim(ctx, pool, policy, limit, leaseDuration, now, "", "")
+	return claim(ctx, pool, policy, limit, leaseDuration, now, "", "", "", false)
 }
 
 // ClaimWorkspaceOperations leases only the Hako Workspace Operation command
 // events. Local execution must not take unrelated Workload, Check, or Service
 // events from the shared Control Plane Outbox.
 func ClaimWorkspaceOperations(ctx context.Context, pool transaction.Beginner, policy transaction.Policy, limit int, leaseDuration time.Duration, now time.Time) ([]Event, error) {
-	return claim(ctx, pool, policy, limit, leaseDuration, now, "operation", "operation.requested")
+	return claim(ctx, pool, policy, limit, leaseDuration, now, "operation", "operation.requested", "", false)
 }
 
-func claim(ctx context.Context, pool transaction.Beginner, policy transaction.Policy, limit int, leaseDuration time.Duration, now time.Time, aggregateType, eventType string) ([]Event, error) {
+// ClaimAWS leaves Workspace operations for host-local planes to their workers.
+func ClaimAWS(ctx context.Context, pool transaction.Beginner, policy transaction.Policy, limit int, leaseDuration time.Duration, now time.Time) ([]Event, error) {
+	return claim(ctx, pool, policy, limit, leaseDuration, now, "", "", "", true)
+}
+
+// ClaimLocalWorkspaceOperations leases commands for exactly one local plane.
+func ClaimLocalWorkspaceOperations(ctx context.Context, pool transaction.Beginner, policy transaction.Policy, limit int, leaseDuration time.Duration, now time.Time, planeID string) ([]Event, error) {
+	if planeID == "" {
+		return nil, errors.New("local resource plane ID is required")
+	}
+	return claim(ctx, pool, policy, limit, leaseDuration, now, "operation", "operation.requested", planeID, false)
+}
+
+func claim(ctx context.Context, pool transaction.Beginner, policy transaction.Policy, limit int, leaseDuration time.Duration, now time.Time, aggregateType, eventType, planeID string, awsOnly bool) ([]Event, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, errors.New("outbox claim limit must be 1-1000")
 	}
@@ -61,7 +74,12 @@ func claim(ctx context.Context, pool transaction.Beginner, policy transaction.Po
 			FROM outbox_events
 			WHERE published_at IS NULL AND (lease_expires_at IS NULL OR lease_expires_at <= $1)
 			AND ($2 = '' OR aggregate_type = $2) AND ($3 = '' OR event_type = $3)
-			ORDER BY created_at, id LIMIT $4`, now, aggregateType, eventType, limit)
+			AND (NOT $6::boolean OR aggregate_type <> 'operation' OR event_type <> 'operation.requested'
+				OR EXISTS (SELECT 1 FROM operations o JOIN resource_planes rp ON rp.id = o.resource_plane_id
+					WHERE o.id = outbox_events.aggregate_id AND rp.provider = 'aws'))
+			AND ($5 = '' OR EXISTS (SELECT 1 FROM operations o JOIN resource_planes rp ON rp.id = o.resource_plane_id
+				WHERE o.id = outbox_events.aggregate_id AND rp.id = $5 AND rp.provider IN ('cloud-hypervisor', 'podman')))
+			ORDER BY created_at, id LIMIT $4`, now, aggregateType, eventType, limit, planeID, awsOnly)
 		if err != nil {
 			return nil, fmt.Errorf("select pending outbox events: %w", err)
 		}

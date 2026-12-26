@@ -135,7 +135,7 @@ remain open. No AWS API/resource was used.
 Added `make verify-workload-microvm-artifact`, which rebuilds the ZIP, checks
 its exact three-file allowlist, validates the supplied Ed25519 public-key JSON,
 compares the packaged key bytes with the caller input, and checks that the
-Agent is static ELF64/AArch64. `go test ./cmd/hako-agent-keycheck
+Agent is static ELF64/AArch64. `go test ./cmd/tools/hako-agent-keycheck
 ./internal/workloadagent -count=1` covers valid public keys, malformed/private
 material, missing files, and invalid arguments. The command passed with the
 synthetic test fixture. It remains a package/architecture check; it does not

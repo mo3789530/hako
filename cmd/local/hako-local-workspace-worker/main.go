@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/mo3789530/hako/internal/dispatcher"
 	"github.com/mo3789530/hako/internal/localoperationworker"
 	"github.com/mo3789530/hako/internal/operationresults"
 	"github.com/mo3789530/hako/internal/store/dsql"
@@ -42,6 +41,10 @@ func run(ctx context.Context, getenv func(string) string) error {
 	if !filepath.IsAbs(socketPath) || filepath.Clean(socketPath) != socketPath {
 		return errors.New("HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET must be a clean absolute path")
 	}
+	planeID := strings.TrimSpace(getenv("HAKO_LOCAL_RESOURCE_PLANE_ID"))
+	if planeID == "" {
+		return errors.New("HAKO_LOCAL_RESOURCE_PLANE_ID is required")
+	}
 	p, err := openDatabase(ctx, getenv)
 	if err != nil {
 		return errors.New("connect local Workspace worker database")
@@ -51,7 +54,7 @@ func run(ctx context.Context, getenv func(string) string) error {
 	if err != nil {
 		return errors.New("validate local Workspace Controller socket")
 	}
-	worker, err := localoperationworker.New(dispatcher.StoreAdapter{Pool: p, Policy: transaction.DefaultPolicy()}, operationresults.StoreAdapter{Pool: p, Policy: transaction.DefaultPolicy()}, client, localoperationworker.Config{
+	worker, err := localoperationworker.New(localoperationworker.StoreAdapter{Pool: p, Policy: transaction.DefaultPolicy(), PlaneID: planeID}, operationresults.StoreAdapter{Pool: p, Policy: transaction.DefaultPolicy()}, client, localoperationworker.Config{
 		BatchSize: 10, LeaseDuration: 20 * time.Minute, BaseBackoff: time.Second, MaxBackoff: time.Minute,
 	})
 	if err != nil {

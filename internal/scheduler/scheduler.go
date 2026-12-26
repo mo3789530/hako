@@ -20,6 +20,7 @@ var ErrNoEligibleResourcePlane = errors.New("no active Resource Plane satisfies 
 const HealthFreshnessTTL = 5 * time.Minute
 
 type Policy struct {
+	Provider             string
 	TenantID             domain.TenantID
 	ResourcePlaneID      domain.ResourcePlaneID
 	RuntimeClass         string
@@ -81,7 +82,7 @@ func Select(ctx context.Context, tx pgx.Tx, policy Policy) (domain.ResourcePlane
 			LEFT JOIN resource_plane_health rph ON rph.resource_plane_id = rp.id
 			LEFT JOIN placements p ON p.resource_plane_id = rp.id
 			LEFT JOIN workspace_status ws ON ws.workspace_id = p.workspace_id AND ws.observed_state <> 'deleted'
-			WHERE ($1 = '' OR rp.id = $1) AND ($2 = '' OR rp.region = $2)
+			WHERE ($1 = '' OR rp.id = $1) AND ($2 = '' OR rp.region = $2) AND ($5 = '' OR rp.provider = $5)
 			GROUP BY rp.id, rp.region, rp.cost_tier, rp.isolation_tier, rp.capabilities_json, rpc.resource_plane_id, rph.status, rph.updated_at
 		)
 		SELECT id, region, cost_tier, isolation_tier, capabilities_json, load, capacity_configured, effective_health
@@ -89,7 +90,7 @@ func Select(ctx context.Context, tx pgx.Tx, policy Policy) (domain.ResourcePlane
 		WHERE effective_health <> 'unhealthy'
 		ORDER BY CASE effective_health WHEN 'healthy' THEN 0 ELSE 1 END,
 			CASE WHEN $4::BOOLEAN THEN CASE cost_tier WHEN 'low' THEN 1 WHEN 'standard' THEN 2 WHEN 'high' THEN 3 ELSE 4 END ELSE 0 END,
-			load, region, id`, policy.ResourcePlaneID, policy.Region, healthCutoff, tenantPolicy.MaxCostTier != "")
+			load, region, id`, policy.ResourcePlaneID, policy.Region, healthCutoff, tenantPolicy.MaxCostTier != "", policy.Provider)
 	if err != nil {
 		return "", fmt.Errorf("query active Resource Plane candidates: %w", err)
 	}

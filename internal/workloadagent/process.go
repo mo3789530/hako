@@ -249,6 +249,9 @@ func agentTaskTriggerEvent(task AgentTask) string {
 	if task.SourceType == "web" {
 		return "web"
 	}
+	if task.SourceType == "github_actions" {
+		return "github_actions"
+	}
 	return "issue_comment"
 }
 

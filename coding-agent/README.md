@@ -15,7 +15,16 @@ attempt pins and returns proposal bytes only after a locally verified run.
 The caller still must authenticate those pins; this function does not provide
 dispatch fencing, cleanup, cancellation or independent verification.
 
-Install the Python development tools with `python3 -m pip install -e "coding-agent[dev]"`.
+Create the project virtual environment and install the Python development tools:
+
+```sh
+python3 -m venv coding-agent/.venv
+coding-agent/.venv/bin/python -m ensurepip --upgrade
+coding-agent/.venv/bin/python -m pip install -e "coding-agent[dev]"
+```
+
+Make targets use `coding-agent/.venv` when it exists. CI uses its configured
+Python environment when the project virtual environment is absent.
 `propose_with_policy` is the AgentCore draft path: it requires an
 `AgentCorePolicy` built from trusted model and Region allowlists, validates the
 attempt identity and source digest, and runs only the bounded plan/code/test preparation/review

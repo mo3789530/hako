@@ -37,7 +37,7 @@ enforces Workspace RBAC and records the lifecycle request.
 Added tests for the command's exit-error formatting, nil/invalid request
 rejection before Gateway use, missing credential and endpoint configuration,
 and bounded failure when the Control Plane refuses an Exec Session. The
-`cmd/hako` package now reports 65.7% statement coverage (up from 65.4% in the
+`cmd/control-plane/hako` package now reports 65.7% statement coverage (up from 65.4% in the
 previous local report). This validates CLI boundaries; actual Lambda MicroVM
 execution remains an external runtime gate.
 
@@ -143,7 +143,7 @@ Complete the basic interactive development flow and reproducible local-service t
   It verifies the Tenant/Workspace-scoped GET route, Bearer authorization,
   observed-state output, and fail-closed behavior when the token or API URL is
   missing. Existing polling tests cover transitions, cancellation, API errors,
-  terminal states, and timeout. `go test ./cmd/hako -count=1 -coverprofile=...`
+  terminal states, and timeout. `go test ./cmd/control-plane/hako -count=1 -coverprofile=...`
   reported 49.1% package statement coverage at that point; this was a
   point-in-time result, not a minimum coverage gate.
 
@@ -155,7 +155,7 @@ Tenant/Workspace route, remote `/workspace` path, transfer payload, Session
 revocation, and atomic local download commit without leaving a temporary file.
 Negative transfer cases verify failed upload reporting and that an incomplete
 download preserves the existing destination and removes its temporary file.
-`go test ./cmd/hako -count=1 -coverprofile=...` now reports 58.7% package
+`go test ./cmd/control-plane/hako -count=1 -coverprofile=...` now reports 58.7% package
 statement coverage; `workspace_copy.go` is 74.4% overall and its path/ID
 validators are 100%. This is local protocol evidence and does not verify a
 deployed Lambda MicroVM or Gateway route.
@@ -166,7 +166,7 @@ Added direct `workspaceForward` CLI checks for nil context/output, malformed
 remote/local ports, missing login, missing API/Gateway URLs, and a local port
 already in use. The existing TLS/WSS test still verifies loopback binding,
 per-connection Session authorization, byte relay, and revocation. `go test
-./cmd/hako -count=1 -coverprofile=...` passes; `workspaceForward` statement
+./cmd/control-plane/hako -count=1 -coverprofile=...` passes; `workspaceForward` statement
 coverage is now 88.0% and the CLI package is 62.7%. These tests do not verify a
 deployed Gateway or Lambda MicroVM.
 
@@ -177,7 +177,7 @@ but the Gateway URL is invalid. The CLI returns an error and revokes the
 short-lived Session, proving cleanup on pre-stream connection failure. The
 existing TLS/WSS E2E continues to cover the dedicated `ssh-proxy` permission,
 byte relay, cancellation, and revocation. `workspaceSSHProxy` entry coverage is
-100%; its injected implementation is 75.8% and total `cmd/hako` coverage is
+100%; its injected implementation is 75.8% and total `cmd/control-plane/hako` coverage is
 62.9%. This does not prove that the Workspace image has a configured `sshd` or
 that production Gateway routing is deployed.
 
@@ -196,7 +196,7 @@ execution in a Lambda MicroVM.
 Extracted the `hako service <action>` dispatch into a testable command handler.
 HTTP-backed tests cover the authenticated `start` request and accepted output;
 removal tests prove an incorrect confirmation makes no API request and that
-`--yes` is rejected for `start`. The full integration-tagged `cmd/hako` package
+`--yes` is rejected for `start`. The full integration-tagged `cmd/control-plane/hako` package
 reports 68.1% statement coverage and the focused race run passes. The command
 still reports desired state acceptance; it does not imply MicroVM execution.
 
@@ -259,7 +259,7 @@ runtime completion.
 Added HTTP-backed tests for `tenantMembership` and placement-policy GET/PUT.
 They verify the authenticated Tenant-scoped routes, the policy payload omits a
 caller-supplied Tenant ID and uses the requested Tenant, and missing login or
-API URL fails before a request. `go test ./cmd/hako -count=1` covers this
+API URL fails before a request. `go test ./cmd/control-plane/hako -count=1` covers this
 local CLI/API boundary; authorization remains enforced by the API.
 
 ## Workspace shell reconnect failure and race coverage (2026-10-25)
@@ -268,7 +268,7 @@ Added tests for cancellation while reconnecting after a transient Session API
 failure, revocation of the expired Session before retry, stale-stream races
 where another reader already reconnected, and EOF after terminal input closes.
 `workspaceShellReconnect` coverage increased from 59.3% to 85.2%, and total
-`cmd/hako` statement coverage increased from 71.6% to 71.9%. These tests use a
+`cmd/control-plane/hako` statement coverage increased from 71.6% to 71.9%. These tests use a
 local HTTPS/API test server or in-memory state; they do not depend on AWS or a
 deployed Gateway.
 

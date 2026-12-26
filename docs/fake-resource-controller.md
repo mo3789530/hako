@@ -2,9 +2,9 @@
 
 ## 目的と境界
 
-`cmd/hako-fake-resource-controller`はResource PlaneのSQS commandを受信し、Fake RuntimeでWorkspace状態を模擬して、結果を結果Queueへ送ります。AWSのMicroVM、EFS、Networkなどは作成しません。Fake Runtimeの状態はプロセス内メモリだけにあり、再起動すると失われます。
+`cmd/local/hako-fake-resource-controller`はResource PlaneのSQS commandを受信し、Fake RuntimeでWorkspace状態を模擬して、結果を結果Queueへ送ります。AWSのMicroVM、EFS、Networkなどは作成しません。Fake Runtimeの状態はプロセス内メモリだけにあり、再起動すると失われます。
 
-Resource Plane ControllerはControl PlaneのPostgreSQL/Aurora DSQLへ接続しません。Control PlaneのTransactional Outboxからcommandを受け取り、独立したresult queueへ結果を報告します。Control Plane側の[`cmd/hako-result-consumer`](operation-results.md)が結果を消費し、Operation/Observed Stateを永続化します。両プロセスとDispatcherを接続して起動するとFake Operationは完了します。
+Resource Plane ControllerはControl PlaneのPostgreSQL/Aurora DSQLへ接続しません。Control PlaneのTransactional Outboxからcommandを受け取り、独立したresult queueへ結果を報告します。Control Plane側の[`cmd/control-plane/hako-result-consumer`](operation-results.md)が結果を消費し、Operation/Observed Stateを永続化します。両プロセスとDispatcherを接続して起動するとFake Operationは完了します。
 
 ```text
 Control Plane Outbox -> command SQS -> Fake Resource Controller
@@ -42,7 +42,7 @@ export HAKO_RESOURCE_PLANE_ID=rp-local
 export HAKO_RESOURCE_PLANE_QUEUE_URL=https://sqs.<region>.amazonaws.com/<account>/hako-rp-local
 export HAKO_OPERATION_RESULT_QUEUE_URL=https://sqs.<region>.amazonaws.com/<account>/hako-operation-results
 export AWS_REGION=<region>
-go run ./cmd/hako-fake-resource-controller
+go run ./cmd/local/hako-fake-resource-controller
 ```
 
 command Queueには`sqs:ReceiveMessage`、`sqs:DeleteMessage`、`sqs:ChangeMessageVisibility`、結果Queueには`sqs:SendMessage`が必要です。既定値は最大10件、20秒long poll、60秒visibility timeout、15分Runtime execution timeout、1秒〜1分のretry backoffです。Queue、DLQ、RedrivePolicy、Queue policy、Resource Controller IAM roleはTerraformで定義済みですが、AWSへは適用されていません。

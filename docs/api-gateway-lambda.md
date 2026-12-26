@@ -1,10 +1,10 @@
 # API Gateway HTTP API and Go Lambda
 
-The Control Plane Terraform module routes the HTTP API `$default` route to the Hako API Lambda using API Gateway payload format `2.0`; it requires the Cognito JWT authorizer and `hako/api` scope. The only unauthenticated route is `GET /healthz`, which returns minimal liveness data. `/v1/health` remains authenticated. The Lambda permission is restricted to invocation from that API. API Gateway scope validation is an outer check; `cmd/hako-api` still validates the Cognito token and scope itself.
+The Control Plane Terraform module routes the HTTP API `$default` route to the Hako API Lambda using API Gateway payload format `2.0`; it requires the Cognito JWT authorizer and `hako/api` scope. The only unauthenticated route is `GET /healthz`, which returns minimal liveness data. `/v1/health` remains authenticated. The Lambda permission is restricted to invocation from that API. API Gateway scope validation is an outer check; `cmd/control-plane/hako-api` still validates the Cognito token and scope itself.
 
 ## ZIP runtime adapter
 
-`cmd/hako-api` detects the Lambda Runtime API environment and starts the AWS Go Lambda runtime instead of listening on a TCP port. `internal/apigwlambda` adapts API Gateway v2 events to the existing `net/http`/Echo handler and maps status, headers, cookies, and body back to the v2 proxy response. Requests larger than 10 MiB receive HTTP 413. Local development remains an ordinary HTTP server.
+`cmd/control-plane/hako-api` detects the Lambda Runtime API environment and starts the AWS Go Lambda runtime instead of listening on a TCP port. `internal/apigwlambda` adapts API Gateway v2 events to the existing `net/http`/Echo handler and maps status, headers, cookies, and body back to the v2 proxy response. Requests larger than 10 MiB receive HTTP 413. Local development remains an ordinary HTTP server.
 
 Build an arm64 custom-runtime package with:
 
@@ -24,7 +24,7 @@ No AWS resource has been applied. Applying the dev root creates billable resourc
 
 ## Docker/OCI image deployment
 
-The ZIP deployment remains the default. `cmd/hako-api/Dockerfile` builds a
+The ZIP deployment remains the default. `cmd/control-plane/hako-api/Dockerfile` builds a
 static Go binary in a multi-stage build and copies the version-pinned AWS
 Lambda Web Adapter 1.1.0 into `/opt/extensions`. The OCI image runs the API as
 an ordinary HTTP server (`HAKO_API_HTTP_MODE=true`); the ZIP deployment still

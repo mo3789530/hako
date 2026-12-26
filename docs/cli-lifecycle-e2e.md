@@ -22,7 +22,7 @@ make test-integration-local
 Or set `HAKO_TEST_DATABASE_URL` to a disposable PostgreSQL database and run:
 
 ```sh
-go test -tags=integration ./cmd/hako ./internal/api ./internal/integration -count=1
+go test -tags=integration ./cmd/control-plane/hako ./internal/api ./internal/integration -count=1
 ```
 
 The integration helper creates a random schema and removes only that schema on completion. It never drops the database or a Compose volume. No AWS account, Cognito domain, or keyring daemon is needed.

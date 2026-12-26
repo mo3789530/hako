@@ -13,6 +13,9 @@ then omits storage refs. Its PostgreSQL integration test covers owner/requester
 visibility and public response redaction. Owner/Admin decision API and UI
 controls are implemented. Task 100's local Worker→handoff→fenced adoption→new
 Attempt resume path is connected; deployed acceptance remains a staging gate.
+An API-level integration test now composes signed handoff publication, status
+read, Owner approval, and signed resume lookup; execution against PostgreSQL
+remains pending because no local integration database is currently reachable.
 
 ## Goal
 
@@ -87,9 +90,14 @@ publishes a supported state snapshot.
    in Task 101, including safe conflict display and query refresh. Playwright
    verifies approval submission and hides controls from Members. Runtime
    checkpoint restoration remains a Task 100 dependency.
-7. [blocked] Verify the full state publication → API read → approval → fenced resume
-   flow with the Runtime adapter from Task 100 item 7. Until that adapter is
-   available, keep this acceptance task blocked and the feature default-off.
+7. [implemented; PostgreSQL run pending] Added
+   `TestSubprocessPublicationApprovalAndFencedResumeEndToEnd`, which persists a
+   protocol-v2 paused Runtime result, publishes its signed handoff through the
+   Control Plane route, reads the public state, approves it through the Owner
+   API, and resolves a signed resume request for the fresh attempt. It also
+   checks protocol-v2 encoding and rejection after a newer attempt supersedes
+   the resume attempt. The test compiles; running it requires a reachable
+   disposable database through `HAKO_TEST_DATABASE_URL`.
 
 ## Safety boundaries
 

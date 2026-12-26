@@ -60,11 +60,16 @@ type GitHubEnvironmentApprovalVerifier interface {
 	Verify(context.Context, domain.TenantID, string, int64, int64, deploypolicy.Claims) error
 }
 
+type GitHubActionsCodingAgentOIDCVerifier interface {
+	VerifyCodingAgentRun(context.Context, string, []string) (deploypolicy.Claims, error)
+}
+
 type AgentProposalPublicationSubmitter interface {
 	Publish(context.Context, string, string, string) (AgentProposalPublicationSubmission, error)
 }
 
 type WorkspaceCreateConfig struct {
+	Provider                                  string
 	RepositoryAuthorizationEnabled            bool
 	Region                                    string
 	RequiredCapabilities                      []string
@@ -72,6 +77,9 @@ type WorkspaceCreateConfig struct {
 	Image                                     string
 	WorkloadRunsEnabled                       bool
 	CodingAgentRunsEnabled                    bool
+	GitHubActionsCodingAgentEnabled           bool
+	GitHubActionsCodingAgentWorkflowRefs      []string
+	GitHubActionsCodingAgentOIDCVerifier      GitHubActionsCodingAgentOIDCVerifier
 	WebhookWorkloadTriggersEnabled            bool
 	GitHubAppManagementEnabled                bool
 	GitHubAppProofVerifier                    TenantGitHubAppProofVerifier
@@ -243,6 +251,10 @@ func newHandler(verifier *auth.CognitoVerifier, pool transaction.Beginner, webho
 	}
 	if setupVerifier != nil || workspaceConfig.TenantGitHubSetupResolver != nil {
 		e.GET("/v1/integrations/github/setup/callback", completeGitHubInstallationSetup(pool, setupVerifier, workspaceConfig.TenantGitHubSetupResolver))
+	}
+	if workspaceConfig.GitHubActionsCodingAgentEnabled {
+		e.POST("/v1/tenants/:tenant_id/github/installations/:installation_id/coding-agent/actions/runs",
+			createGitHubActionsCodingAgentRun(pool, workspaceConfig))
 	}
 	protected := e.Group("", CognitoMiddleware(verifier), repositoryAuthorization(workspaceConfig.RepositoryAuthorizationEnabled))
 	if workspaceConfig.GitHubAppManagementEnabled {
@@ -1628,6 +1640,7 @@ func createWorkspace(pool transaction.Beginner, config WorkspaceCreateConfig) ec
 			Image:                strings.TrimSpace(config.Image),
 			Region:               strings.TrimSpace(config.Region),
 			RequiredCapabilities: config.RequiredCapabilities,
+			Provider:             config.Provider,
 			IdempotencyKey:       idempotencyKey,
 			CorrelationID:        RequestIDFromContext(c.Request().Context()),
 		}, transaction.DefaultPolicy())

@@ -49,7 +49,7 @@ Plane before applying it. Stale or duplicate claims are ackable no-ops;
 malformed or mismatched results remain retryable. PostgreSQL integration
 composes producer, Dispatcher, fake Resource Plane controller, and the result
 Lambda handler, including a mixed-batch partial failure. The ARM64 Lambda
-entry point is `cmd/hako-preview-result-consumer-lambda` and builds with
+entry point is `cmd/aws/hako-preview-result-consumer-lambda` and builds with
 `make build-preview-result-consumer-lambda`. Its queue event-source mapping and
 database IAM grants have default-off Terraform contracts but are not deployed.
 

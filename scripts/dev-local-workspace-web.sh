@@ -162,6 +162,7 @@ fi
 
 HAKO_DATABASE_URL="$database_url" \
 HAKO_LOCAL_WORKSPACE_CONTROLLER_SOCKET="$controller_socket" \
+HAKO_LOCAL_RESOURCE_PLANE_ID="$plane_id" \
 "$repo_root/build/hako-local-workspace-worker" &
 processes+=("$!")
 

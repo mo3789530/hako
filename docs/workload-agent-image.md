@@ -1,6 +1,6 @@
 # Workload Agent MicroVM Image
 
-`cmd/hako-agent` is the bounded Workload execution agent. The image is a Lambda
+`cmd/guest/hako-agent` is the bounded Workload execution agent. The image is a Lambda
 MicroVM code artifact (a ZIP containing a Dockerfile and its build context),
 not an OCI image to deploy as a Lambda function. The local packager cross-builds
 the ARM64 agent and includes only a caller-supplied public verification-key
@@ -46,7 +46,7 @@ new allocation, `/run` receives the provider's `microvmId` plus the
 Controller-created `runHookPayload`. The hook validates the bounded JSON and
 pins the exact MicroVM ID, Workload attempt identity, source digest, commit,
 and immutable deadline. An identical retry is idempotent; another VM or
-attempt cannot replace the pin. The production `cmd/hako-agent` requires this
+attempt cannot replace the pin. The production `cmd/guest/hako-agent` requires this
 pin before accepting protocol requests and rejects tickets whose VM, attempt,
 or signed execution binding differs. No repository code or secret is executed
 by the hook.

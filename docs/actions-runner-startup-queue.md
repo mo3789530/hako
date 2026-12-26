@@ -200,7 +200,7 @@ this target explicitly. Tests create and drop isolated schemas and leave the
 local database running.
 
 ```sh
-GOCACHE=/tmp/hako-go-cache go test ./internal/actionsrunner ./cmd/hako-dispatcher-lambda
+GOCACHE=/tmp/hako-go-cache go test ./internal/actionsrunner ./cmd/aws/hako-dispatcher-lambda
 ```
 
 Tests use fake claim sources, fake SQS, and fake runner dependencies. They do

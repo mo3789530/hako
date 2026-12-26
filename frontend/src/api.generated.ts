@@ -158,6 +158,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant_id}/github/installations/{installation_id}/coding-agent/actions/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a Coding Agent Run from the Hako reusable workflow
+         * @description Authenticates a GitHub Actions OIDC token with the fixed Hako audience and exact configured job_workflow_ref allowlist. The token repository ID must match the selected Tenant GitHub Installation, the caller workflow must run on the registered default branch, and Factory/model access must be enabled. Only the AgentCore/Hako/Direct combination is accepted. The OIDC token is never persisted.
+         */
+        post: operations["createGitHubActionsCodingAgentRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant_id}/workload-runs": {
         parameters: {
             query?: never;
@@ -607,6 +627,9 @@ export interface components {
             agent: "hako-coding-agent";
             /** @enum {string} */
             subprocess: "direct";
+        };
+        GitHubActionsCodingAgentRunCreateRequest: {
+            task: string;
         };
         /** @enum {string} */
         WorkloadKind: "job" | "agent" | "preview";
@@ -1102,6 +1125,51 @@ export interface operations {
             };
             500: components["responses"]["ServerError"];
             /** @description Coding Agent Run creation is disabled */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createGitHubActionsCodingAgentRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: components["parameters"]["TenantId"];
+                installation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitHubActionsCodingAgentRunCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Agent Run accepted for scheduling */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkloadRun"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Repository capability, run identity, or Tenant quota conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["ServerError"];
+            /** @description GitHub Actions Coding Agent Run creation or OIDC verification is disabled */
             503: {
                 headers: {
                     [name: string]: unknown;

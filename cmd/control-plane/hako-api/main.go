@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -56,6 +57,13 @@ func main() {
 	if err != nil {
 		log.Fatal("configure Cognito verifier failed (failure_class=authentication_configuration)")
 	}
+	githubOIDCVerifier := deploypolicy.NewGitHubVerifier(nil)
+	githubActionsCodingAgentEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_GITHUB_ACTIONS_CODING_AGENT_ENABLED")), "true")
+	githubActionsCodingAgentWorkflowRefs, err := githubActionsCodingAgentWorkflowRefsFromEnv()
+	if err != nil || len(githubActionsCodingAgentWorkflowRefs) > 0 && deploypolicy.ValidateCodingAgentWorkflowRefs(githubActionsCodingAgentWorkflowRefs) != nil ||
+		githubActionsCodingAgentEnabled && len(githubActionsCodingAgentWorkflowRefs) == 0 {
+		log.Fatal("configure GitHub Actions Coding Agent workflow allowlist failed (failure_class=authentication_configuration)")
+	}
 	runtimeClass := strings.TrimSpace(os.Getenv("HAKO_DEFAULT_WORKSPACE_RUNTIME_CLASS"))
 	if runtimeClass == "" {
 		runtimeClass = "standard"
@@ -64,17 +72,38 @@ func main() {
 	if err != nil {
 		log.Fatal("configure default Workspace Resource Plane capabilities")
 	}
+	region := strings.TrimSpace(os.Getenv("HAKO_DEFAULT_RESOURCE_PLANE_REGION"))
+	provider := strings.TrimSpace(os.Getenv("HAKO_WORKSPACE_RESOURCE_PLANE_PROVIDER"))
+	if provider == "" {
+		switch region {
+		case "local":
+			provider = "cloud-hypervisor"
+		case "local-podman":
+			provider = "podman"
+		default:
+			provider = "aws"
+		}
+	}
+	switch provider {
+	case "aws", "cloud-hypervisor", "podman":
+	default:
+		log.Fatal("invalid HAKO_WORKSPACE_RESOURCE_PLANE_PROVIDER")
+	}
 	createConfig := api.WorkspaceCreateConfig{
-		RepositoryAuthorizationEnabled: strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_REPOSITORY_AUTHORIZATION_ENABLED")), "true"),
-		Region:                         strings.TrimSpace(os.Getenv("HAKO_DEFAULT_RESOURCE_PLANE_REGION")),
-		RequiredCapabilities:           requiredCapabilities,
-		RuntimeClass:                   runtimeClass,
-		Image:                          strings.TrimSpace(os.Getenv("HAKO_DEFAULT_WORKSPACE_IMAGE")),
-		WorkloadRunsEnabled:            strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_WORKLOAD_RUNS_ENABLED")), "true"),
-		CodingAgentRunsEnabled:         strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_CODING_AGENT_RUNS_ENABLED")), "true"),
-		WebhookWorkloadTriggersEnabled: strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED")), "true"),
-		GitHubAppManagementEnabled:     strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_GITHUB_APP_MANAGEMENT_ENABLED")), "true"),
-		GitHubOIDCPolicyVerifier:       deploypolicy.NewGitHubVerifier(nil),
+		Provider:                             provider,
+		RepositoryAuthorizationEnabled:       strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_REPOSITORY_AUTHORIZATION_ENABLED")), "true"),
+		Region:                               region,
+		RequiredCapabilities:                 requiredCapabilities,
+		RuntimeClass:                         runtimeClass,
+		Image:                                strings.TrimSpace(os.Getenv("HAKO_DEFAULT_WORKSPACE_IMAGE")),
+		WorkloadRunsEnabled:                  strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_WORKLOAD_RUNS_ENABLED")), "true"),
+		CodingAgentRunsEnabled:               strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_CODING_AGENT_RUNS_ENABLED")), "true"),
+		GitHubActionsCodingAgentEnabled:      githubActionsCodingAgentEnabled,
+		GitHubActionsCodingAgentWorkflowRefs: githubActionsCodingAgentWorkflowRefs,
+		GitHubActionsCodingAgentOIDCVerifier: githubOIDCVerifier,
+		WebhookWorkloadTriggersEnabled:       strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_WEBHOOK_WORKLOAD_TRIGGERS_ENABLED")), "true"),
+		GitHubAppManagementEnabled:           strings.EqualFold(strings.TrimSpace(os.Getenv("HAKO_GITHUB_APP_MANAGEMENT_ENABLED")), "true"),
+		GitHubOIDCPolicyVerifier:             githubOIDCVerifier,
 	}
 	artifactGatewayOrigins, err := resourcePlaneArtifactGatewayOriginsFromEnv()
 	if err != nil {
@@ -314,6 +343,27 @@ func workspaceRequiredCapabilitiesFromEnv() ([]string, error) {
 		return nil, errors.New("Workspace capability list is empty")
 	}
 	return result, nil
+}
+
+func githubActionsCodingAgentWorkflowRefsFromEnv() ([]string, error) {
+	raw := strings.TrimSpace(os.Getenv("HAKO_GITHUB_ACTIONS_CODING_AGENT_WORKFLOW_REFS"))
+	if raw == "" {
+		return nil, nil
+	}
+	values := strings.Split(raw, ",")
+	seen := make(map[string]struct{}, len(values))
+	for i := range values {
+		values[i] = strings.TrimSpace(values[i])
+		if values[i] == "" {
+			return nil, errors.New("empty GitHub Actions Coding Agent workflow ref")
+		}
+		if _, exists := seen[values[i]]; exists {
+			return nil, errors.New("duplicate GitHub Actions Coding Agent workflow ref")
+		}
+		seen[values[i]] = struct{}{}
+	}
+	sort.Strings(values)
+	return values, nil
 }
 
 func resourcePlaneHealthReportKeyResolverFromEnv(ctx context.Context) (api.ResourcePlaneHealthReportKeyResolver, error) {

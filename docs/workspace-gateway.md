@@ -70,7 +70,7 @@ route with the Hako ticket in `Authorization`, and AWS auth/port values in the
 Lambda-required `lambda-microvms.authentication.*` and `lambda-microvms.port.8080`
 WebSocket subprotocols (which Lambda strips before forwarding). Neither
 credential is persisted or logged. The token provider/dialer and
-authorization binding are locally tested, and `cmd/hako-workspace-gateway`
+authorization binding are locally tested, and `cmd/services/hako-workspace-gateway`
 composes them with mounted keys and the journal-backed resolver; a real Lambda endpoint connection remains unverified. This adapter supports shell, the
 fixed VS Code bridge, and authorized TCP port-forward channels. Port-forward
 requests use a one-use Agent Ticket bound to the exact Workspace, MicroVM
@@ -133,7 +133,7 @@ ticket, and raw error details.
 
 ## Resource Plane Gateway process
 
-`cmd/hako-workspace-gateway` is the long-running HTTPS/WSS process entrypoint.
+`cmd/services/hako-workspace-gateway` is the long-running HTTPS/WSS process entrypoint.
 It composes the session verifier, signed HTTPS/HMAC active-session and
 connection-lease clients, S3-backed Workspace runtime journal, Lambda MicroVM
 lookup/auth-token client, and one-use Agent-ticket signer. Before opening the
@@ -145,7 +145,7 @@ connected without a durable lease. It resolves a fresh runtime allocation per
 connection and never reads Aurora DSQL or accepts AWS credentials from
 environment variables. AWS SDK default credentials are expected to come from
 the Resource Plane ECS task role. The included
-`cmd/hako-workspace-gateway/Dockerfile` builds a non-root ARM64 image, and
+`cmd/services/hako-workspace-gateway/Dockerfile` builds a non-root ARM64 image, and
 `make build-workspace-gateway-image` builds it locally with Podman.
 
 The process requires these deployment inputs:

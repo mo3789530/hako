@@ -2,7 +2,7 @@
 
 ## データ経路
 
-Resource PlaneはControl PlaneのDBへ接続せず、実行結果をOperation result SQSへ送ります。`cmd/hako-result-consumer`が結果を受け、OperationとWorkspace状態へ反映します。
+Resource PlaneはControl PlaneのDBへ接続せず、実行結果をOperation result SQSへ送ります。`cmd/control-plane/hako-result-consumer`が結果を受け、OperationとWorkspace状態へ反映します。
 
 ```text
 API -> DB transaction (Workspace + Operation + Outbox)
@@ -33,7 +33,7 @@ export AWS_REGION=<control-plane-default-region>
 export HAKO_DATABASE_URL='postgres://hako:local-dev-only@127.0.0.1:5432/hako?sslmode=disable'
 # または本番Aurora DSQL:
 # export HAKO_DSQL_HOST='<cluster-id>.dsql.<region>.on.aws'
-go run ./cmd/hako-result-consumer
+go run ./cmd/control-plane/hako-result-consumer
 ```
 
 単一Queueまたは移行時は`HAKO_OPERATION_RESULT_QUEUE_URL`、複数Queueの手動設定は`HAKO_OPERATION_RESULT_QUEUE_URLS`（Plane IDからQueue URLへのJSON map）も利用できます。manifest、単一Queue、Queue mapは同時指定できません。manifest利用時はQueueごとにRegion-specific SQS clientを作成し、各queueを独立long pollします。Consumer roleには各結果Queueへの`sqs:ReceiveMessage`と`sqs:DeleteMessage`、Control Plane DBへの接続権限が必要です。Resource Plane側には結果Queueへの`sqs:SendMessage`を付与します。Queue、cross-account resource policy、redrive/DLQはTerraformに定義済みですが、AWSには適用していません。

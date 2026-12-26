@@ -27,7 +27,7 @@ mkdir -p "$rootfs/usr/sbin" "$rootfs/usr/local/bin" \
 mkdir -p "$rootfs/opt/read-only-test"
 touch "$rootfs/opt/read-only-test/payload"
 chmod 0555 "$rootfs/opt/read-only-test"
-GOOS=linux GOARCH="$host_arch" CGO_ENABLED=0 go build -trimpath -o "$test_dir/guest-init" ./cmd/hako-local-workspace-guest-init
+GOOS=linux GOARCH="$host_arch" CGO_ENABLED=0 go build -trimpath -o "$test_dir/guest-init" ./cmd/guest/hako-local-workspace-guest-init
 cp "$test_dir/guest-init" "$rootfs/usr/sbin/sshd"
 cp "$test_dir/guest-init" "$rootfs/usr/local/bin/hako-workspace-agent"
 cp "$test_dir/guest-init" "$rootfs/opt/hako-code-server/bin/code-server"
@@ -71,7 +71,7 @@ if tmp_mode is None or not stat.S_ISDIR(tmp_mode) or stat.S_IMODE(tmp_mode) != 0
     raise SystemExit(f'Guest /tmp must be writable by the unprivileged Agent (mode={tmp_mode!r})')
 PY
 
-GOOS=linux GOARCH="$other_arch" CGO_ENABLED=0 go build -trimpath -o "$test_dir/wrong-arch-init" ./cmd/hako-local-workspace-guest-init
+GOOS=linux GOARCH="$other_arch" CGO_ENABLED=0 go build -trimpath -o "$test_dir/wrong-arch-init" ./cmd/guest/hako-local-workspace-guest-init
 if scripts/package-local-workspace-initrd.sh "$rootfs" "$test_dir/wrong-arch-init" "$test_dir/invalid.cpio.gz" >/dev/null 2>&1; then
   echo "initrd packager accepted a Guest init for another architecture" >&2
   exit 1

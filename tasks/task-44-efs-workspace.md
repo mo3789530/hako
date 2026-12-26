@@ -11,7 +11,7 @@ creation tags, existing-role ownership tags, and Lambda-only PassRole are
 separate conditions. Mock plan tests verify the default-off and scoped policy.
 Read-only journal/AP reconciliation reports referenced, unbound, stale,
 duplicate, mismatched, and missing bindings; it never deletes candidates.
-`cmd/hako-workspace-efs-reconcile` lists a bounded, explicitly configured S3
+`cmd/tools/hako-workspace-efs-reconcile` lists a bounded, explicitly configured S3
 journal prefix, validates and reads each durable Workspace journal, then
 performs a read-only paginated EFS comparison with sanitized JSON output. It
 retains tombstones until cleanup confirmation and never mutates Access Points.
@@ -62,7 +62,7 @@ MicroVM termination. It fails closed when a replacement has no binding or
 cleanup lacks an EFS provisioner. A strict Workspace-only `/run` hook handler
 and Linux EFS mount executor now validate metadata, run `/bin/mount` with fixed
 TLS/IAM/Access Point/region parameters, and acknowledge only after `/workspace`
-is seen as mounted. `cmd/hako-workspace-init` and a separate
+is seen as mounted. `cmd/guest/hako-workspace-init` and a separate
 `images/workspace-init` image wire this hook; the build requires a pinned
 `amazon-efs-utils` RPM version. The image build and actual Lambda MicroVM hook
 invocation still need verification. The interactive Agent child is started by

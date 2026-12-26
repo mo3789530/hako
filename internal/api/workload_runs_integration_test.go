@@ -346,8 +346,8 @@ func TestWorkloadRunRoutesEnforceTenantAndRequesterVisibility(t *testing.T) {
 		BranchCommitSHA: strings.Repeat("d", 40), PullRequestNumber: 23}}
 	handler = NewHandler(verifier, pool, WorkspaceCreateConfig{WorkloadRunsEnabled: true,
 		ResourcePlaneWorkspaceSessionKeyResolver: keyResolver,
-		ResourcePlaneArtifactGatewayOrigins: map[domain.ResourcePlaneID]string{"rp_runs_a": "https://artifacts-rp-runs-a.example.test"},
-		AgentProposalPublicationSubmitter: publicationSubmitter})
+		ResourcePlaneArtifactGatewayOrigins:      map[domain.ResourcePlaneID]string{"rp_runs_a": "https://artifacts-rp-runs-a.example.test"},
+		AgentProposalPublicationSubmitter:        publicationSubmitter})
 	queuedSubmission := request("runs-member", http.MethodPost, "/v1/tenants/tenant_runs_a/workload-runs/run_owned_member/agent-publication/publish")
 	if queuedSubmission.Code != http.StatusAccepted || queuedSubmission.Header().Get("Cache-Control") != "no-store" ||
 		!strings.Contains(queuedSubmission.Body.String(), `"state":"verification_queued"`) || publicationSubmitter.calls != 0 {

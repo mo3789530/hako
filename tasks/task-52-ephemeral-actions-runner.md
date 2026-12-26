@@ -229,7 +229,7 @@ Offer Hako as an ephemeral self-hosted runner backend for existing GitHub Action
   foreign job envelopes and conflicting rebinds fail closed. This remains a
   unit-tested library handler, now composed by the guest executable below.
 
-- `cmd/hako-actions-runner-guest` composes the lifecycle/runtime handler and a
+- `cmd/guest/hako-actions-runner-guest` composes the lifecycle/runtime handler and a
   fake-tested process consumer. It configures the official Actions runner with
   `--ephemeral`, passes `ANTHROPIC_API_KEY` only to the runner process (not its
   registration/configuration command), supplies no inherited AWS environment,
@@ -240,7 +240,7 @@ Offer Hako as an ephemeral self-hosted runner backend for existing GitHub Action
   but cannot execute it without ARM emulation. No real GitHub/AWS calls were
   made.
 
-- `cmd/hako-actions-runner-lambda` now provides the Resource Plane Lambda
+- `cmd/aws/hako-actions-runner-lambda` now provides the Resource Plane Lambda
   runtime entrypoint for the SQS startup handler. It requires an HTTPS broker,
   fixed MicroVM image/version, restricted egress connector, Resource Plane
   identity, and four distinct Secrets Manager ARN references for the broker

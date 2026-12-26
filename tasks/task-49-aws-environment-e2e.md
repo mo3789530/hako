@@ -26,7 +26,7 @@ Reproducibly validate the real Workspace lifecycle in a dedicated AWS environmen
 
 ## Read-only account preflight
 
-Added `make aws-e2e-preflight` (`go run ./cmd/hako-aws-e2e-preflight preflight`)
+Added `make aws-e2e-preflight` (`go run ./cmd/tools/hako-aws-e2e-preflight preflight`)
 and `make test-aws-e2e-guard`. The
 preflight requires explicit opt-in, two distinct named profiles and account
 IDs, an explicit Region/run ID, a Management Account ID, and a production

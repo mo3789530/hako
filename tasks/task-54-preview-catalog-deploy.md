@@ -238,7 +238,7 @@ Add optional repository-level preview environments and service metadata/deploy p
   browser bytes through a loopback listener to a fake Guest, revokes the
   Session, and shuts down on cancellation. Endpoint configuration fails
   closed when either API or Gateway URL is absent.
-- `go test ./cmd/hako -count=1 -coverprofile=...` reports 60.2% package
+- `go test ./cmd/control-plane/hako -count=1 -coverprofile=...` reports 60.2% package
   statement coverage; `openGitHubRepositoryPreview` is 100% and the injected
   implementation path is 79.3%. This verifies CLI routing/session behavior
   only. Preview provision/cleanup now also has a local Resource Plane Lambda
@@ -381,7 +381,7 @@ Add optional repository-level preview environments and service metadata/deploy p
 
 ## Scheduled Preview command producer (2026-10-25)
 
-- Added `cmd/hako-preview-runtime-dispatch-lambda`, which runs the existing
+- Added `cmd/aws/hako-preview-runtime-dispatch-lambda`, which runs the existing
   transactional provision and cleanup producers on a bounded EventBridge
   invocation. It commits only placement/capacity reservations, claim leases,
   and generation-fenced commands to the Control Plane Outbox. The ordinary
@@ -460,7 +460,7 @@ Add optional repository-level preview environments and service metadata/deploy p
 ## Guest Preview ticket trust check (2026-10-25)
 
 - Added `workloadagent.ValidateTrustedKeySet` and the
-  `cmd/hako-workspace-keycheck` build helper. The Workspace MicroVM image
+  `cmd/tools/hako-workspace-keycheck` build helper. The Workspace MicroVM image
   target validates the full Ed25519 public-key JSON and, when
   `HAKO_PREVIEW_TICKET_KEY_ID` is set, requires that signer ID to be present.
 - Resource Plane Terraform requires Preview and Workspace Gateway to use the

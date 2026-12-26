@@ -4,7 +4,7 @@ Status: Local executable and HTTP composition implemented; production certificat
 
 ## Boundary
 
-`cmd/hako-github-broker` is the trusted boundary for Tenant-owned GitHub OAuth credentials and App private keys. The public API, CLI, queue messages, Resource Plane and Job VM do not receive AWS credentials or App private keys. The broker resolves the authoritative Tenant/App/Run identity from PostgreSQL/Aurora DSQL and reads only the purpose-specific approved Secret version through its dedicated AWS role.
+`cmd/services/hako-github-broker` is the trusted boundary for Tenant-owned GitHub OAuth credentials and App private keys. The public API, CLI, queue messages, Resource Plane and Job VM do not receive AWS credentials or App private keys. The broker resolves the authoritative Tenant/App/Run identity from PostgreSQL/Aurora DSQL and reads only the purpose-specific approved Secret version through its dedicated AWS role.
 
 ```text
 Control Plane API / GitHub Checks worker
@@ -121,7 +121,7 @@ HAKO_GITHUB_BROKER_CALLBACK_URL='https://hako.example/github/callback' \
 HAKO_GITHUB_BROKER_TLS_CERT_FILE=/run/hako/broker-cert.pem \
 HAKO_GITHUB_BROKER_TLS_KEY_FILE=/run/hako/broker-key.pem \
 HAKO_GITHUB_BROKER_CLIENT_CA_FILE=/run/hako/control-plane-ca.pem \
-go run ./cmd/hako-github-broker
+go run ./cmd/services/hako-github-broker
 ```
 
 Do not use a production key or real Tenant Secret for local tests. Unit and integration tests use fake token/Secret providers; PostgreSQL integration tests create isolated schemas and remove only those schemas.

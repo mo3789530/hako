@@ -33,7 +33,7 @@ Implement the metadata/API foundation in [ADR 0007](../docs/adr/0007-tenant-gith
   Bearer auth, pagination, expected revision/generation payloads, add
   idempotency, and that App creation sends an approved credential-binding ID
   without raw Secret/private-key fields. Setup uses a stubbed browser opener;
-  no real GitHub or AWS calls occur. The same `cmd/hako` suite exercises the
+  no real GitHub or AWS calls occur. The same `cmd/control-plane/hako` suite exercises the
   existing Repository configuration CLI paths; aggregate statement coverage is
   now 46.9%.
 
@@ -60,5 +60,5 @@ The HTTP-backed CLI contract test now exercises `show` and revision-fenced
 `verify` in addition to the existing actions. New failure cases cover malformed
 actions, missing login/API URL, API authorization denial, and browser launch
 failure without exposing the API response body. `manageGitHubAppCLI` now has
-100% statement coverage and the `cmd/hako` package reports 72.2%; all requests
+100% statement coverage and the `cmd/control-plane/hako` package reports 72.2%; all requests
 use a local HTTP server and synthetic credentials.

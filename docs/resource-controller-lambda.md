@@ -1,6 +1,6 @@
 # Resource Controller Lambda
 
-`cmd/hako-resource-controller-lambda` is the Lambda adapter for the existing
+`cmd/aws/hako-resource-controller-lambda` is the Lambda adapter for the existing
 Resource Controller. It accepts SQS event batches, invokes the shared command
 handler, and returns `ReportBatchItemFailures` for only the messages whose
 command handling or result publication failed. A successful message is

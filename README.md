@@ -42,6 +42,39 @@ GitHubを開発の入口、Hakoを実行・環境・自動化の中核とする 
 
 文書は[テーマ別ドキュメント目次](docs/README.md)から探せます。全体像と開発環境を読んだあと、関心領域の設計・運用文書へ進んでください。実装タスクの順序と進捗は[タスク一覧](tasks/README.md)、設計判断の記録は[ADR一覧](docs/README.md#設計判断adr)にあります。
 
+## ローカルでビルド・実行
+
+ローカル開発用バイナリは `make build` で `build/` に作成します。API、ローカル IDP、Workspace worker/controller、Gateway、Hako CLIが作成されます。API、IDP、worker/controller、Web Consoleを起動する場合は次を使います。
+
+Make ターゲットや `scripts/` 内の補助スクリプトの役割は[開発スクリプト案内](scripts/README.md)にまとめています。
+
+```sh
+make dev-local-workspace-web
+```
+
+このターゲットはGatewayとHako CLIを起動しません。CLIは別のterminalから実行します。`hako shell` / `hako exec` にはWorkspace Gatewayも別途起動してください。
+
+既定の Runtime は Podman です。Cloud Hypervisor のローカル VM を使う場合は、Linux/KVM と Guest image、launch profile を用意し、次のように指定します。
+
+```sh
+HAKO_LOCAL_WORKSPACE_RUNTIME=cloud-hypervisor \
+HAKO_LOCAL_CLOUD_HYPERVISOR_BINARY=/path/to/cloud-hypervisor \
+HAKO_LOCAL_CLOUD_HYPERVISOR_LAUNCH_SPEC=/path/to/cloud-hypervisor-launch.json \
+HAKO_DEFAULT_WORKSPACE_IMAGE=localhost/hako-workspace-init:local-native \
+make dev-local-workspace-web
+```
+
+Hako CLI はローカル IDP にログインして使います。`make dev-local-workspace-web` を起動した後、次の設定でログインできます。
+
+```sh
+HAKO_COGNITO_DOMAIN=http://127.0.0.1:8787 \
+HAKO_COGNITO_CLIENT_ID=hako-local-dev \
+HAKO_API_URL=http://127.0.0.1:8080 \
+build/hako login
+```
+
+Podman Runtime は Workspace の作成・状態管理に対応します。`hako shell` / `hako exec` など Guest との対話操作には Cloud Hypervisor Runtime が必要です。Cloud Hypervisor への CLI 実 VM smoke は移行後の再確認が残っています。詳しい準備と受け入れ状況は[ローカル Workspace の Cloud Hypervisor 手順](docs/local-workspace-cloud-hypervisor.md)、CLI の使い方は[Workspace CLI](docs/workspace-cli.md)を参照してください。
+
 ## 2. 全体アーキテクチャ
 
 ```text
@@ -1530,150 +1563,3 @@ Global Control State
 という責務分離を維持します。
 
 Hakoは最初は **Lambda MicroVMを使ったRemote Development Environment** として構築しますが、この構造であれば、将来的には **AI Agent Sandbox、CI Runner、BYOC、オンプレFirecracker、複数リージョンResource Plane** まで同じControl Planeで扱える基盤へ拡張できます。
-
-## 45. 実装タスク案
-
-以下は、この設計を実装可能な順序に分解したMVPタスクです。まずはAWSリソースを操作しない`fake` runtimeでControl PlaneからWorkspaceのライフサイクルまでを通し、その後にAWS統合を進めます。
-
-未完了項目を依存関係・受入条件付きで実装担当へ渡す場合は、[Task Board](tasks/README.md)と個別task specを参照してください。READMEのチェックリストは全体ロードマップ、Task Boardは次の実装単位と着手順を示します。
-
-### Phase 0: プロジェクト基盤
-
-- [x] リポジトリ構成、Go module、共通設定・ログ・エラー処理を決める。
-- [x] Dev Containerとローカル開発手順を用意する。
-- [x] CIでformat、lint、unit testを実行する。
-- [x] Terraformのディレクトリ構成、module分割、state管理、環境別設定方針を決める。
-- [x] Terraformのformat・validateをCIに追加し、plan/applyの実行手順を文書化する。
-- [x] Control PlaneとResource Planeを分離したTerraform root/moduleの雛形を用意する。
-- [x] 設計上の決定事項（ADR）とAPI互換性方針を記録する。
-
-### Phase 1: Control Planeのコアモデル
-
-- [x] Tenant、User、Membership、Workspace/Status、Placement、Resource Plane/Status、Resource Binding、Operation、Session、Service、Volumeのデータモデルを定義する。
-- [x] Aurora DSQL向けMigrationとIAM認証接続を実装し、同じMigrationを使うローカルPostgreSQL接続を用意する。
-- [x] OCC競合時の再試行、トランザクション境界、冪等キー方針を実装する。
-- [x] Workspace作成と`ensure_running` OperationをTransactional Outbox経由で同一トランザクションに記録する。
-- [x] Operationイベントと状態遷移を永続化する。
-- [x] DSQL schema、Workspace作成、Outbox、Operation処理のPostgreSQL統合テスト用fixtureとローカル実行方法を用意する。
-
-### Phase 2: API、認証、認可
-
-- [x] Cognito OAuth2 Authorization Code + PKCEによるCLIログインを実装する。
-- [x] Hako APIにCognito access token認証ミドルウェアを実装する。
-- [x] TerraformでControl Plane API Gateway HTTP APIとCognito JWT authorizerを定義する。
-- [x] Cognito User Poolに`hako/api` custom scopeを定義し、CLI loginで要求する。
-- [x] Terraformで`hako/api`を許可するpublic Cognito CLI app clientを作成する。
-- [x] Go APIに認証不要の最小`GET /healthz`とaccess-token/`hako/api` scope必須の`GET /v1/health`を実装し、API Gatewayでも`/healthz`だけJWT認証から除外する。
-- [x] CLIからkeyring内access tokenで保護APIを呼ぶ`hako api health`を追加する。
-- [x] API handlerを標準`net/http`からEcho v5へ移行し、認証・scope middleware、route、JSONエラー応答、テストをEcho上で統一する。
-- [x] API Gateway route/Lambda integrationを実装し、Gateway側でも`hako/api` scopeを強制する。Go Lambda adapterとpackage手順は[API Gateway Lambda](docs/api-gateway-lambda.md)を参照（Function/Role/DSQL接続のTerraformも実装済み。AWS applyとDB bootstrapは運用作業）。
-- [x] 検証済みCognito `sub`を安定したHako Userへ対応付けるstore primitiveを実装する。
-- [x] Tenant Membershipのrole lookup/require primitiveを実装し、非所属Tenantを拒否する。
-- [x] Tenant membership routeで検証済みCognito `sub`をHako Userへ解決し、Tenant membershipを照合する。非所属・存在しないTenantの同一404、scope順序、DB障害応答をテストする。
-- [x] `hako tenant membership <tenant-id>` CLIとAPI clientを追加し、Tenant roleを取得する。
-- [x] Workspace storeでTenantごと最大10件を原子的に制限し、Workspaceが`deleted`になった時にQuotaを解放する。並行作成とslot再利用のintegration testを追加する。
-- [x] `POST /v1/tenants/{tenant_id}/workspaces`と`hako create <tenant-id> <name>`を追加し、Quota超過を`workspace_quota_exceeded` HTTP 409としてCLIに表示する。
-- [x] Workspace一覧・取得APIへRBACを適用する。Memberは自分のWorkspaceのみ、Tenant Owner/AdminはTenant内すべてとし、非所有・越境拒否を検証する。
-- [x] Workspace一覧APIのlimit/offsetページネーション、`hako list`/`hako get` CLIを追加する。
-- [x] Tenant membershipで保護したusage APIと`hako usage <tenant-id>`を追加する。Workspace 10枠、concurrent Workload 5枠、Tenant-configurable Preview concurrency/lifetimeを表示し、terminal確定まで予約を保持する。値は設定quotaで、実測resource usageや請求額ではない。
-- [x] Workspace Member visibility付きService usage APIと`hako service usage <tenant-id> <workspace-id>`を追加し、Serviceのcatalog-request reservationとadmission limitを表示する。値は実測MicroVM使用量ではない。
-- [x] Tenant Owner/Admin向けQuota read/update APIと`hako tenant quota get|set`を追加。Workspace 10、Workload 5、pending/queued Workload 5、Preview 5のplatform ceiling以下で設定し、現在reservationを下回る変更を拒否する。Admissionとquota変更はTenant OCC guardを共有し、`hako usage`はqueue backlogとRuntime Class profile由来のWorkspace compute予約を表示する。Compute CPU/memory budgetは最大80,000mCPU/163,840MiB、0は無制限。profile未設定のWorkspaceがある場合はcompute budget設定/Admissionを拒否する。値はconfigured reservationであり実測usageではない。[Tenant quotas](docs/tenant-quotas.md)
-- [x] Workspaceの停止・再開・削除API/CLIを追加し、Desired State・Operation・イベント・Outbox commandを原子的に記録する。非同期動作、冪等性、Quota解放条件は[Workspace lifecycle API](docs/workspace-lifecycle-api.md)を参照。
-- [x] API入力検証、エラー形式、ページネーション、監査イベントを標準化する。JSON body制約、共通error envelope、offset paginationとactor-oriented mutation auditを実装し、監査の運用前提・未対応範囲を[Control Plane API Contract](docs/api-contract.md)に記載。
-
-### Phase 3: 非同期制御とFake Runtime
-
-- [x] Outbox DispatcherからResource Plane別SQSへOperation commandをat-least-once配送し、opt-inのEventBridge Scheduled Lambda、最小IAM、失敗alarmを追加する。Lease回収、指数backoff、AWS設定・有効化順序は[Outbox Dispatcher](docs/outbox-dispatcher.md)を参照。
-- [x] Schedulerでactive状態・capability・任意region制約を確認してPlacementを選択し、既存Workspace数でtie-breakする。[Scheduler Placement](docs/scheduler-placement.md)。
-- [ ] Tenant別Placement policy、容量reservation、health/cost/isolation条件をSchedulerに追加する（Tenant policy、Resource Plane別Workspace/CPU/RAM予約とRuntime Class別需要設定、Health優先・unhealthy除外・5分freshness TTLを実装済み。Task 48でHMAC report API/client、replay protection、queue・固定Lambda MicroVM image version・VPC egress connector・Controller function・EFS metadata probe、EMF metrics、default-off exact-ARN IAM/route/alarmsを実装し、unit/PostgreSQL統合テスト済み。metadata probeは実起動・network isolation・実EFS mountを証明しない。paired Secret provisioning/rotation、実AWS配備・検証は未完了）。[Tenant Placement Policy](docs/tenant-placement-policy.md)、[Resource Plane Capacity](docs/resource-plane-capacity.md)、[Resource Plane Health](docs/resource-plane-health.md)。
-- [x] ReconcilerでDesired/Observed State差分からcorrective Operation、event、Outbox commandを原子的に生成する。競合claim、state mapping、failure cooldownは[Workspace Reconciler](docs/reconciler.md)を参照。
-- [x] Operationを重複受信しても安全なFake Resource ControllerとFake Runtimeを実装する。[Fake Resource Controller](docs/fake-resource-controller.md)。
-- [ ] リトライ、可視性タイムアウト、DLQ、Operation timeout、Cleanupを実装する（Worker retry/backoff・visibility延長・Runtime実行timeout・Control Plane stale Operation回収、queue/DLQ監視alarm、schema v2 Workspace revisionによるControl Plane/Fake Runtime fencing、既定30分を超えた未実行commandの拒否を実装済み。実Runtimeのdurable fencing、部分成功の補償Cleanup、AWS適用・DLQ確認/redriveは未完了）。[Fake Resource Controller](docs/fake-resource-controller.md)、[Resource Plane command/result protocol](docs/resource-plane-command-protocol.md)、[Resource Plane queues and DLQ](docs/resource-plane-queues-and-dlq.md)、[Workspace Reconciler](docs/reconciler.md)。
-- [x] APIからWorkspace作成、起動、停止、削除までをFake Runtimeで通す。結果Queue ConsumerがOperationとObserved Stateを反映する（PostgreSQL integration test、in-memory queue）。[Operation Result Consumer](docs/operation-results.md)。
-- [x] Fake Runtimeを使い、ログイン後のWorkspace作成から起動・状態確認・停止・削除までを通すintegration E2Eを追加する。[Authenticated CLI Lifecycle E2E](docs/cli-lifecycle-e2e.md)。
-- [x] E2Eで重複Operation、結果ack失敗後の再試行、非同期状態遷移、他ユーザーWorkspaceへの認可拒否を検証する。[Authenticated CLI Lifecycle E2E](docs/cli-lifecycle-e2e.md)。
-
-### Phase 4: Resource Plane AWS統合
-
-- [x] Resource Plane登録・構成形式と必要Capabilityを定義する（version付きJSON manifestとstrict validatorを用意し、Dispatcher/Result Consumerから複数QueueをRegion-awareに利用）。DSQLへの登録自動化は未実装。[Resource Plane registration manifest](docs/resource-plane-registration.md)。
-- [ ] TerraformでResource Controller Lambda、Queue、IAM Role、結果通知経路を構築する（command/result Queue・DLQ・redrive policy・queue policy・最小IAM Role・Log Groupに加え、Fake RuntimeとLambda MicroVM RuntimeのARM64 Lambda/event mappingを明示opt-inで定義。MicroVM側は固定image・journal-prefix IAMとdynamic EFS role prerequisiteを検証し、Fakeとのqueue共有を拒否する。dev rootでは未設定。実image/agent/network/lifecycle PoC、AWS IAM enforcement、AWS applyは未完了）。[Resource Plane queues and DLQ](docs/resource-plane-queues-and-dlq.md)、[Resource Controller Lambda](docs/resource-controller-lambda.md)、[Terraform modules](docs/terraform-modules.md)。
-- [ ] TerraformでControl Plane側のAPI Gateway、Lambda、Cognito、DSQL、Outbox配信基盤を構築する（HTTP API、API Lambda、DSQL、最小DB/IAMとopt-inのEventBridge Scheduled Outbox Dispatcher Lambdaを実装。Workload scheduler queue/DLQはDispatcher opt-in時に作成。Cognito User Pool、Workload consumer/worker、AWS apply、SQL role bootstrap・migrationの実環境適用は未完了）。[Control Plane Terraform](docs/control-plane-terraform.md)。
-- [ ] Hako API LambdaをZIP/custom runtimeからDocker/OCIコンテナイメージ方式へ移行する（Lambda Web Adapter、arm64 multi-stage build、同一Regionのimmutable ECR・scan/lifecycle、digest固定の別Lambda候補、API Gateway切替フラグ、ローカルHTTP smoke testを実装・検証済み。AWS candidateへのAPI Gateway v2 event直接invoke、ECR pushと実環境cutover/rollback検証は未完了）。[API Gateway and Lambda](docs/api-gateway-lambda.md)。
-- [ ] TerraformでResource Plane側のGateway、ネットワーク、ログ・監視基盤を構築する（Gatewayの443-only ALB/private Fargate、Queue/Gateway監視と保持期間に加え、caller-owned VPC向けdefault-off `ALL` VPC Flow Logs・専用Log Group/KMS・source-account/region条件付きpublish IAMを実装し、OpenTofu mock plan検証済み。VPC/subnet/route/NAT/endpoint作成とproduction監視・AWS配備は未完了）。[Terraform module documentation](docs/terraform-modules.md)。
-- [x] 現在のTerraform moduleの入力・出力、必須タグ、IAM最小権限、dev環境差分を文書化する（Control Plane/Resource Planeの現行2 moduleを網羅。新module追加時は本書も更新）。[Terraform module documentation](docs/terraform-modules.md)。
-- [ ] Lambda MicroVMのEnsureRunning、Suspend、Resume、Delete実装を追加する。
-- [ ] 作成するAWSリソースにtenant/workspace/operationタグを付与し、タグによる再発見を実装する（tag schemaとscope helper/test、Control/Resource shared infraの所有tagを実装。Workspace AWS resource tagging/discoveryはRuntime未実装）。[AWS resource ownership tags](docs/aws-resource-tags.md)。
-- [ ] リソース作成失敗・部分成功時の補償処理とCleanupを実装する。
-- [x] Control PlaneとResource Plane間の認可・version付きcommand/result envelopeを定義する（AWS IAM principal、SQS resource policy、schema v2のWorkspace revision fencingを追加。Control Planeのstale-result拒否とFake Runtimeのprocess-local fenceまで実装。payload HMAC、BYOC等の非AWS transport署名と実Runtimeのdurable fenceは未実装）。[Resource Plane command protocol](docs/resource-plane-command-protocol.md)。
-- [ ] AWS検証環境でWorkspace作成からGateway接続、削除までを確認するE2Eテストを追加する（Gateway/実Runtimeが未実装のため未実行）。[AWS E2E environment and cleanup](docs/aws-e2e.md)。
-- [x] AWS E2Eテストの実行条件、専用アカウント・環境、作成リソースのcleanup手順を定義する（本番/Management Accountを禁止し、account identity確認と手動レビューを要求。実行コード・cleanup自動化は別タスク）。[AWS E2E environment and cleanup](docs/aws-e2e.md)。
-
-### Phase 5: Workspace永続化とAgent
-
-- [ ] WorkspaceごとのEFS Access Point作成・削除と`/workspace` mountを実装する。
-- [ ] 標準MicroVM Imageとhako-agentの配布・起動方式を定義する（protocol/backendと`cmd/hako-agent`のport 8080 listener、image-owned public-key loaderを実装。MicroVM image build/run-hook wiring、production key distribution/rotation、AWS image/network PoCは未完了）。[Lambda MicroVM Workload Controller](docs/lambda-microvm-workloads.md)。
-- [ ] hako-agentにheartbeat、exec、shell/PTY、プロセス管理を実装する（Workspace向けLinux PTYとGateway WSS、専用Session権限付き`hako exec`、versioned Guest heartbeat/30秒lease、one-use Guest Ticket、出力量/実行時間制限を実装。PTYは同一MicroVM上で切断中も維持し、同一ユーザーの再接続と1 MiB出力保持をlocal test済み。実MicroVM image・`/dev/pts`検証、production key provisioningは未完了）。[Workspace Agent shell and PTY](docs/workspace-agent-shell.md)。
-- [ ] MicroVM再作成後にWorkspace IDとソースデータが維持されることを確認する。
-- [ ] Secret参照をSecrets Managerに接続し、平文Secretをログ・DBに残さない。
-
-### Phase 6: Gatewayと開発者接続
-
-- [ ] 短命Hako Session Ticketの発行・署名・失効・権限検証を実装する（Ed25519の5分ticketとRBAC確認付き発行/失効API、HTTPS/HMAC active-session API/clientとPostgreSQL照合、WSS-to-PTY/localhost port-forward local E2Eは実装。production key provisioning/rotation、Gateway client配備、production revocation確認は未完了）。[Workspace Session Ticket](docs/workspace-session-ticket.md)。
-- [ ] Gatewayを常駐サービスとして配置し、HTTPS/WSSでSession検証・ルーティングする（TLS-only WSS core、共有接続上限、同一Session TicketのGateway複数台間同時利用拒否、Workspace単位30新規Lease/分の共有rate limit、実PTY接続とallowlisted port-forwardをlocal E2E済み。Resource Planeのdefault-off HTTPS ALB/private Fargate deployment等をTerraform化してmock plan検証済み。構造化ログと低カーディナリティEMFも実装。AWS配備、production keys/secrets/certificate/DNS/network、実MicroVM接続とCloudWatch ingestionは未完了）。[Workspace HTTPS/WSS Gateway](docs/workspace-gateway.md)。
-- [ ] VS Code Remote SSH接続を実装する（`hako ssh-proxy`のlocal TLS/WSS ProxyCommandは実装。MicroVM sshd/router deploymentは未検証）。
-- [ ] CLIのshell、browser IDE、SSH proxy、port forward、file transferを実装する（`hako shell`はLinux terminal resize/framingに加え、TLS/WSS切断後に新Sessionで同じGuest PTYへ再接続するlocal E2Eを実装。PTYはMicroVM置換後には維持されない。`hako open`のloopback-only browser tunnel、per-stream VS Code Session、fixed Guest bridge、Lambda adapter、EFS UID/GIDで動作するpinned/checksummed code-server process lifecycleをlocal実装。ARM64 Workspace image buildと実MicroVM接続は未検証。`hako wait`、`hako ssh-proxy`、`hako cp`、`hako forward`もlocal実装。`hako cp`は独立したsigned Agent file-transfer routeで、SSH/SFTP host-keyに依存しない。Production Gateway/MicroVM routingは未検証）。[Workspace CLI](docs/workspace-cli.md)
-- [ ] 切断後もPTY/processを維持し、Grace Period後にSuspendするLifecycleを実装する（同一MicroVM内のPTY detach/reattach、durable lease、allocation-bound Gateway heartbeat、Owner/Admin向けdefault-off policy API/CLI、fenced Suspend Operation/Outbox/system-audit sweep、EventBridge Lambda entrypoint、default-off Terraform schedule/IAM contractはlocal実装・PostgreSQL/Terraform検証済み。Gateway WSS→署名lease API→PostgreSQLのdisconnect/reconnect/sweep後、Outbox Dispatcher→Resource Plane queue→Resource Controller fake→結果反映までPostgreSQLで検証。`hako resume --wait`でrunning状態まで待機可能。実MicroVM Guest reconnectとAWS配備は[Task 85](tasks/task-85-workspace-idle-suspend.md)で追跡）。[Workspace connection lifecycle](docs/workspace-connection-lifecycle.md)。
-- [ ] レート制限、接続上限、監査記録、Gatewayヘルス監視を実装する。
-
-### Phase 7: Service Catalogと利用者向けCLI
-
-- [x] Versioned Service Catalog schemaとPostgreSQL/Redis初期Templateを追加（公式ARM64 manifest digest固定image、resource limits、private ports、volume/healthcheck policy）。
-- [ ] hako-agent経由でServiceの起動・停止・状態確認を実装する（revision付きOutbox/Resource Plane queue route、固定Catalog Guest reconcile handler/rootless `nerdctl` adapter、root initによるAgent child再起動耐性revision/replay fence、HMAC状態報告API、SQS Lambda consumer、Terraform default-off配線とPostgreSQL用のSecrets Manager生成credential providerを実装・fake/local検証。SecretはResource Planeから正確なMicroVMへHTTPSで渡し、Guest内の一時mode-0600 env-file経由でのみnerdctlへ注入する。`hako service rotate-credentials`はgeneration付きAWSPENDINGをDBへ適用しhealth確認後にAWSCURRENTへpromoteする。MicroVM image daemon/実PoCとMicroVM世代をまたぐdurable cleanup確認は未完了。詳細は[Workspace Service generated credentials](docs/workspace-service-secrets.md)。
-- [x] 認証済みWorkspace-scoped APIと`hako add`、`hako services`、desired-stateの`hako service start|stop|remove`を追加。`hako service remove`はServiceデータ削除前にinstance名の再入力を要求し、automationでは`--yes`を使う。Task 84でResource Plane queue、固定TemplateのGuest reconcile、revision/binding-fenced health report、rootless `nerdctl` executor、生成credential lifecycleとgeneration-fenced cleanupまでlocal実装・fake/PostgreSQL検証済み。Terraformはdefault-offで未適用。実Lambda MicroVM上のcontainer/network/resource-limit動作は未検証。
-- [ ] `hako create/code/open/shell/forward/suspend/resume/delete`のCLI UXを仕上げる（Workspace削除は正確なWorkspace ID入力か`--yes`を要求し、キャンセル時はAPIを呼ばない。ほかの未完了UXはTask 47を参照）。
-- [ ] Resource Class、Quota、操作確認、利用状況表示を追加する（Workspace/Workload/Preview/Artifact/Service quotaとTenant別profile-based Workspace compute budgetはOwner/Admin API/CLIでTenant OCC下にadmission済み。`hako usage`/`hako service usage`はconfigured reservationを表示し、`hako tenant quota set`は現在usage/limitの表示と明示確認に対応。Workspace deleteも確認を追加。Artifact usageは登録metadataであり、live S3 inventory、実測resource usage、その他の破壊的/高影響操作確認は未完了）。
-
-### Phase 8: セキュリティ・運用・拡張
-
-- [ ] TerraformでControl Planeと各Resource Planeを別AWS Accountに分けた環境を整備する。
-- [ ] 最小権限IAM、Cognito設定、暗号化、監査ログ、メトリクス、アラームを整備する。
-- [ ] Tenant越境アクセス、期限切れTicket、リプレイ、重複Operation、障害復旧を検証する。
-- [ ] E2EテストをCIに組み込み、Fake Runtimeの必須実行とAWS環境の定期実行を設定する（Fake Runtime/PostgreSQL integration testはPR・main CIで毎回実行。AWS実環境の定期実行と専用OIDC role/environmentは未設定）。
-- [ ] E2E失敗時にログ、Operation履歴、関連AWS resource IDから原因を追跡できるようにする。
-- [ ] Backup/復旧、Workspace cleanup、孤立AWSリソース検出の運用手順を整備する。
-- [x] BYOC ([ADR 0010](docs/adr/0010-customer-owned-resource-planes.md))、複数リージョン ([ADR 0011](docs/adr/0011-multi-region-resource-planes.md))、Persistent DB ([ADR 0012](docs/adr/0012-persistent-development-databases.md))、Billing ([ADR 0013](docs/adr/0013-usage-metering-and-billing.md)) の要件を個別ADRに記録する（要件整理のみ。実装は未承認・未着手）。
-
-### Phase 9: Hako Software Factory
-
-以下はWorkspace Runtime/Gatewayの基盤整備後に進める追加機能です。GitHub Appの権限・Webhookの検証を先行させ、ユーザー提供のWorkflow/Issue/PRデータはすべて信頼されない入力として扱います。詳細な設計と実装順は[Hako Software Factory](docs/software-factory.md)に記載します。
-
-- [ ] Tenant専用GitHub Appを追加し、private key/OAuth/Webhook Secret、承認reader Role、cache/Installation/Run identityを分離する。共通App互換を維持し、任意Secret ARN・cross-Tenant binding・自動fallbackを禁止する（[設計](docs/tenant-github-apps.md)、[ADR 0007](docs/adr/0007-tenant-github-apps.md)、Tasks 56–60。Task 56 metadata/API、Task 57 draft proof・active resolver/provider・generation再認可、Task 58 opaque HMAC ingress/integration-scoped inbox、Task 59 Installation binding/Run identity pin schemaを実装。OAuth state/provider、AWS-backed webhook resolver・exact-purpose IAM、旧Run/Installation backfill・drain、E2E/運用検証は未完了。owned modeはdefault-off）。
-
-- [ ] GitHub Appを登録し、Secrets Manager保管、最小権限、Installation tokenの短期利用・失効方針を実装する（OAuth client secret取得に加え、App private keyのAWSCURRENT取得、RS256 JWT、Tenant/Repository認可、Repository一件・contents read限定Installation tokenの短命メモリcacheを実装。実App登録・専用role配備・worker接続は未完了。[資格情報と運用手順](docs/github-app-credentials.md)）。
-- [ ] TenantとGitHub App Installation/Repositoryを対応付け、Repository Registry APIとRBACを追加する（Owner/Admin向けclaim/list、Repository Registry、active binding限定同期、scheduled processorに加え、Setup URL→one-time state→OAuth user token→user-visible Installation照合→active bindingのcallbackを実装。Terraformは明示opt-in。詳細は[GitHub Installation Setup](docs/github-installation-setup.md)）。
-- [ ] Webhook ingressでraw bodyのHMAC-SHA256検証、Delivery ID冪等化、サイズ制限、監査、再送を実装する（署名先行検証・allowlist・durable inbox・Tenant Owner/Adminおよびplatform `hako-admin`のredacted listing/audited replayを実装し、retention/replay/API境界を含むPostgreSQL E2Eも追加。production operator provisioningは未実施）。[Hako Software Factory](docs/software-factory.md)。
-- [ ] GitHub webhookをversion付きHako Repository Eventへ正規化し、durable inbox/outbox経由で処理する（Installation lifecycle/repository同期、7日raw payload purge、current-binding再検証、default-off per-repository push/PR verification Run生成とDelivery ID冪等Run/Check/Outboxを実装。focused E2Eは`make test-webhook-lifecycle-integration`。`workflow_job`実行はTask 52、実AWS配備とLambda MicroVM worker接続は未完了）。詳細は[Webhook Processor](docs/github-webhook-processor.md)。
-- [ ] Job/Agent/Preview Runの共通状態・Operation・timeout/cancel/log/artifact metadataを設計する（WorkloadRun domain/DSQL/store、Tenant+repository binding、revision付きstate transition、timeout/cancel/artifact、Tenant requester visibility付きAPI、監査付きcreate/dispatch、consumer core、固定commit checkout、durable result/journal/cancel/recoveryを実装。Task 59では新規RunにTenant App integration/revision/generation pinを永続化し、owned-to-shared fallbackを拒否。EC2は対象外、実行基盤はLambda MicroVM。Task 40のWorker Lambda/queue/artifact Terraform contractとTask 42のPostgreSQL/Podman composed execution E2Eはローカル実装・検証済み。Run作成APIとAWS配備はopt-in/default-offのまま。Lambda MicroVM image/network PoCと実環境のWorker/recovery配備は未完了）。[Workload Run設計](docs/software-factory-workloads.md)。
-- [x] Hako CLIにWorkload Runの作成・一覧・詳細・キャンセル操作を実装する（create API/CLIはopt-in default-off。実行consumer/runtimeは未実装）。[Workload Run設計](docs/software-factory-workloads.md)。
-- [x] Workload artifactをTenant/Run/artifact/Resource Planeに束縛した短期ticketでGatewayから直接取得する。CLIはsize/SHA-256を検証してmode-0600でatomic保存し、Gateway IAMは設定済みS3 prefixのみに限定する。Agent変更提案は成功Runの一意な`agent_changes` artifactを選択し、TicketとRun metadataの一致を確認してから取得する。提案はuntrustedとして保存し自動適用しない。AWS配備と実S3取得は未検証（[Task 87](tasks/task-87-workload-artifact-download.md)）。
-- [ ] Fake/Podman Runtime上でRepository commitに対する`go test ./...` Jobを実行し、結果とredacted logsを保存する（commit照合・隔離Podman実行・redaction・Run/artifact metadata・SSE-S3/SSE-KMS対応S3 writer、Scheduler→Resource Plane Dispatcher→Lambda MicroVM Worker→signed Agent result/cleanupまでのfake compositionを実装。`make test-software-factory-e2e`はPostgreSQLとPodmanで成功。実Lambda MicroVM内実行、AWS bucket/IAM/queue配備、network isolation PoCは未完了）。[Workload Run設計](docs/software-factory-workloads.md)、[Task 42](tasks/task-42-software-factory-e2e.md)。
-- [ ] GitHub Checks APIでqueued/in-progress/completed check、commit SHA照合、summary/annotationを返す（Workload Native pipelineの失敗した固定Catalog `go-vet`/`golangci-lint`だけから診断を抽出し、128 KiB capture・既知Job Service Secret redaction・最大50件/48 KiBの制限後、署名済みresultで再検証しJSONB永続化してGitHubへ配信。任意コマンドとtest出力は注釈化しない。Actions Runner Checkはsummaryのみ。実GitHub検証は未実施）。
-- [ ] GitHub Actions `workflow_job.queued`を受け、専用権限でephemeral runnerを登録し、1 Job実行後にderegister・Runtime cleanupする（Task 52でdurable admission/claim、Tenant broker token、runner status correlation、Plane-fenced cleanup worker、mTLS broker deregistration、AWS SDK Lambda MicroVM terminator、Resource Plane SQS Lambda handler/runtime composition、ARM64 ZIP build target、Outbox Dispatcherからのdefault-off startup queue publisher、Terraformのdefault-off queue/DLQ/exact IAM/lambda event-source mapping、integration/job/attempt単位のdurable Checkとshared Checks consumer連携を実装。PostgreSQL webhook→Check outbox→Dispatcher→fake GitHubのdelivery/ID persistenceをローカル検証。AWS apply、multi-Plane placement、guest listener/image、full runner cleanup E2E、live AWS/GitHub検証は未完了。[queue and Check contract](docs/actions-runner-startup-queue.md)）。
-- [ ] `.hako/factory.yaml`のversioned strict schema、allowlisted step、network/secret policyを実装し、既存GitHub Actionsと共存させる（Task 53でstrict version 1 parser、push/PR selector、固定Catalog command plan、per-pipeline terminal result/Checksを実装。Issue commandはTenant member/Repository pin/immutable SHAを検証し、Agent Run/taskを作成・Workerへ安全に渡すところまで実装。Resource Plane runtime profileはWorkload kind単位に分離し、Job profileのAgent流用を拒否。Tenant別`native_agent`資格情報の目的分離API/CLI、root `hako-agent`からUID/GID 65532へdropするprocess境界、default-offのJob rootless containerd supervisor/ARM64 image build targetを追加。Broker解決・実行時credential配布は無効。固定ツール限定のNative Agent factoryを`HAKO_NATIVE_AGENT_ENABLED=true`と固定モデル指定時だけGuestへ接続し、既定ではAgent credentialを受け付けない。成功Agent Runのattempt-bound `agent_changes` ZIP/S3 metadata、検査・verifier・Checks成功後に限定したTenant App Broker経由のbranch/PR公開と`hako workload publication show|submit`はlocal実装済み（[Task 89](tasks/task-89-agent-proposal-publishing.md)）。Broker ARM64 image buildと、private ECS service/API VPC/mTLS Secret wiringのdefault-off Terraform mock検証まで実装。実AWS配備、証明書/ネットワーク作成、MicroVM内Agent実行と実効network/resource enforcementは未完了。実行とScheduler有効化は引き続き無効）。
-- [ ] IssueからAgent Runを実行し、明示的な最小write permissionでbranch/PRを作成するworkflowを追加する（Repository branch/PR policy API/CLIと認可判定は実装済みだが`execution_enabled=false`。Agent scheduling、model execution/credential policy、write token発行、runtime enforcement、human review flowは未完了）。
-- [ ] PR Preview Workspace、artifact/SBOM storage、OIDC deploy policyを分離タスクとして実装する（Tenant Software Catalog API/CLI、legacy/immutable-ID GitHub OIDC RS256/JWKS claim検証API、Tenant別Preview opt-in/PR desired-state lifecycle、quota-based expiry/default-off sweep、Tenant member向けbounded Preview list API/CLI、retry/backoffとfenced claim lease、cleanup confirmationまでquotaを保持するworker orchestration、Environment reviewer保護とOIDC claimにpinしたlive Actions run/承認履歴検証、API→mTLS Credential Broker配線、PR head世代ごとのprivate Runtime allocation metadata、世代別cleanup fence/runtime Workspace ID/claim+lease、Tenant member Preview Gateway Session API/CLI、期限付きTicketとclose/head update時のactive-session失効、Preview Sessionを使ったloopback-only `hako github repository previews open`、Preview専用`preview-logs` Sessionと最大256 KiBのread-only Guest log tail、Tenant placement policy/health/capacityを使ったPreview Plane選定とcleanup確認後のcapacity解放、Lambda MicroVM Resource Controllerのbroker checkout→immutable source archive→S3→Guest one-use WSS installとGuest app startup/固定port 3000のlocal compositionを実装。Resource Plane queue/source deploymentとexact IAMはdefault-off Terraformで定義し、Preview/Gatewayのimage・journal・origin・ticket key一致を検証。残りはmatching ARM64 Guest image、実MicroVM/GatewayのAWS検証、production schedule/queues配備、および別途設計・承認が必要なAWS STS trust/exchange。検証APIは常に`execution_enabled=false`）。[Preview lifecycle](docs/preview-lifecycle.md)、[Task 54](tasks/task-54-preview-catalog-deploy.md)、[Task 88](tasks/task-88-preview-application-logs.md)
-- [ ] GitHub App install→PR→Webhook→isolated `go test`→GitHub Check→logs保管→ephemeral Runtime破棄のSoftware Factory E2Eを追加する。
-
-### MVP完了条件
-
-- [ ] ユーザーがログインし、Tenant内にWorkspaceを作成できる。
-- [ ] Workspace作成からOperation配信、Resource Controller実行、状態反映まで追跡できる。
-- [ ] Fake Runtimeで起動・停止・削除と再試行を確認できる。
-- [x] Fake Runtimeを使う主要WorkspaceライフサイクルE2EがCIで実行される（PostgreSQL integration suiteをPR・main CIで実行）。
-- [ ] TerraformでControl PlaneとResource Planeの検証環境を再現できる。
-- [ ] AWS RuntimeでMicroVMを起動し、EFS上のWorkspaceデータを保持できる。
-- [ ] VS CodeまたはCLI shellからGateway経由で接続でき、公開SSH/DBポートを必要としない。
-- [ ] AWS統合E2EでWorkspace作成、接続、停止、削除を検証できる。
-- [ ] Tenant/Workspace単位の認可と監査が全操作に適用される。
-
-Software Factoryの将来MVPは、GitHub App installからPR Check表示までを1 repository/1 test jobで安全に通すことです。現行MVPとは別の後続マイルストーンです（[設計・前提](docs/software-factory.md)）。

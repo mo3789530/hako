@@ -1,7 +1,7 @@
 # GitHub Webhook Processor
 
 The webhook API authenticates and durably records a delivery; it does not run
-event side effects on the request path. `cmd/hako-webhook-processor-lambda`
+event side effects on the request path. `cmd/aws/hako-webhook-processor-lambda`
 drains supported Installation lifecycle, repository-membership, and (when
 explicitly enabled) repository trigger events from that inbox.
 

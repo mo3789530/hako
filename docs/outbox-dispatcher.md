@@ -1,6 +1,6 @@
 # Outbox Dispatcher
 
-`cmd/hako-dispatcher` polls the Control Plane's Transactional Outbox and sends each Operation command to the configured Resource Plane SQS queue. It can also route versioned `workload_run.schedule_requested` events to the dedicated Workload scheduler queue. API handlers never send to SQS directly, so commits are not coupled to a network call.
+`cmd/control-plane/hako-dispatcher` polls the Control Plane's Transactional Outbox and sends each Operation command to the configured Resource Plane SQS queue. It can also route versioned `workload_run.schedule_requested` events to the dedicated Workload scheduler queue. API handlers never send to SQS directly, so commits are not coupled to a network call.
 
 Workspace Operation routing accepts both legacy schema v1 envelopes (without a
 Workspace revision) and revision-fenced schema v2 envelopes (positive
@@ -24,14 +24,14 @@ Set `HAKO_DATABASE_URL` for local PostgreSQL or `HAKO_DSQL_HOST` for Aurora DSQL
 export HAKO_DATABASE_URL='postgres://hako:local-dev-only@127.0.0.1:5432/hako?sslmode=disable'
 export HAKO_RESOURCE_PLANE_MANIFEST=./config/resource-planes.json
 # The manifest provides each plane's command queue URL and Region.
-go run ./cmd/hako-dispatcher
+go run ./cmd/control-plane/hako-dispatcher
 ```
 
 For a single/migration deployment, `HAKO_RESOURCE_PLANE_QUEUE_URLS` still accepts a JSON map of Plane IDs to URLs. Do not set more than one of the manifest path, manifest JSON, or legacy URL map. `HAKO_DISPATCHER_INTERVAL` controls local process polling and defaults to `2s`. The AWS SDK default credential chain supplies credentials; no long-lived access key is configured. The dispatcher role requires `sqs:SendMessage` for each mapped queue. A Region-specific AWS SDK client is created for each manifest Queue; legacy URL maps use the default `AWS_REGION`. For queues in Resource Plane accounts, their SQS resource policy must also trust the Control Plane role. The queue/DLQ and cross-account queue policies are defined in [Resource Plane queues and DLQ](resource-plane-queues-and-dlq.md), but are not deployed until an operator applies the Resource Plane Terraform root.
 
 ## Scheduled Lambda deployment
 
-`cmd/hako-dispatcher-lambda` runs one Outbox batch per EventBridge schedule
+`cmd/aws/hako-dispatcher-lambda` runs one Outbox batch per EventBridge schedule
 invocation. Build the arm64 custom-runtime artifact with
 `make build-dispatcher-lambda`. The Control Plane Terraform creates a stable
 least-privilege execution role and log group by default. After the Resource
@@ -63,4 +63,4 @@ ready; otherwise periodic invocations will fail and raise the error alarm.
 
 ## Current boundary
 
-This component delivers SQS commands only. A Fake Resource Plane consumer and in-memory Runtime are available via [`cmd/hako-fake-resource-controller`](fake-resource-controller.md). The Control Plane result consumer now persists terminal results from a separate queue; see [Operation Result Consumer](operation-results.md). No real MicroVM or Workload job is executed by this dispatcher. An unmapped Resource Plane, unsupported event, or missing Workload queue remains unpublished and is retried with backoff; logs currently provide the primary operational signal.
+This component delivers SQS commands only. A Fake Resource Plane consumer and in-memory Runtime are available via [`cmd/local/hako-fake-resource-controller`](fake-resource-controller.md). The Control Plane result consumer now persists terminal results from a separate queue; see [Operation Result Consumer](operation-results.md). No real MicroVM or Workload job is executed by this dispatcher. An unmapped Resource Plane, unsupported event, or missing Workload queue remains unpublished and is retried with backoff; logs currently provide the primary operational signal.

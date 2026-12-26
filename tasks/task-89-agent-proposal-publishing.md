@@ -222,7 +222,7 @@ or PR metadata before the CLI can display it.
   CLI tests now cover invalid input, missing login/API URL, API rejection,
   output failure, safe status rendering, and the `202 verification_queued`
   response without artifact/token details. The `show` and `submit` command
-  handlers are each 93.8% statement-covered; `cmd/hako` is 65.3% covered in
+  handlers are each 93.8% statement-covered; `cmd/control-plane/hako` is 65.3% covered in
   the current unit suite, and focused race tests pass.
 - Failed verifier attempts can be retried at most twice after cleanup
   confirmation. Retry reuses the same verifier Run and immutable Agent

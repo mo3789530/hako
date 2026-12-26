@@ -868,6 +868,51 @@ variable "enable_coding_agent_run_creation" {
   }
 }
 
+variable "enable_github_actions_coding_agent" {
+  description = "Expose the GitHub Actions OIDC Run ingress only after Coding Agent execution and its Tenant credential path are ready."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_github_actions_coding_agent || (var.enable_workload_run_creation && var.enable_coding_agent_run_creation)
+    error_message = "GitHub Actions Coding Agent ingress requires Workload and Coding Agent Run creation."
+  }
+}
+
+variable "github_actions_coding_agent_workflow_refs" {
+  description = "Exact GitHub OIDC job_workflow_ref allowlist for the Hako reusable workflow; pin a release tag or commit SHA."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition = length(var.github_actions_coding_agent_workflow_refs) <= 8 && alltrue([
+      for workflow in var.github_actions_coding_agent_workflow_refs : can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml@(refs/(heads|tags)/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}|[0-9a-f]{40})$", workflow)) &&
+      !strcontains(workflow, "..") && !strcontains(workflow, "//")
+    ]) && (var.enable_github_actions_coding_agent == (length(var.github_actions_coding_agent_workflow_refs) > 0))
+    error_message = "GitHub Actions Coding Agent requires 1–8 exact workflow refs only when enabled; workflow refs must use a branch, tag, or lowercase 40-character SHA."
+  }
+}
+
+variable "github_actions_coding_agent_throttle_rate" {
+  description = "Per-second API Gateway request rate for the public GitHub Actions OIDC ingress."
+  type        = number
+  default     = 5
+  validation {
+    condition     = var.github_actions_coding_agent_throttle_rate > 0 && var.github_actions_coding_agent_throttle_rate <= 1000
+    error_message = "GitHub Actions Coding Agent throttle rate must be between 0 and 1000 requests per second."
+  }
+}
+
+variable "github_actions_coding_agent_throttle_burst" {
+  description = "Burst capacity for the public GitHub Actions OIDC ingress."
+  type        = number
+  default     = 10
+  validation {
+    condition     = var.github_actions_coding_agent_throttle_burst > 0 && var.github_actions_coding_agent_throttle_burst <= 1000
+    error_message = "GitHub Actions Coding Agent throttle burst must be between 1 and 1000 requests."
+  }
+}
+
 variable "enable_repository_authorization" {
   description = "Enforce current repository grants for tenant members after repository access assignments have been verified."
   type        = bool
