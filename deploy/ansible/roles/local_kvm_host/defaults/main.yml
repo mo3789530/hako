@@ -1,0 +1,22 @@
+---
+hako_app_user: hako-app
+hako_app_group: hako-app
+hako_workspace_user: hako-local-workspace
+hako_workspace_group: hako-local-workspace
+hako_workspace_worker_user: hako-local-workspace-worker
+hako_workspace_worker_group: hako-local-workspace-worker
+hako_kvm_group: kvm
+
+hako_local_workspace_root: /var/lib/hako/local-workspace
+hako_local_workspace_config_dir: /etc/hako/local-workspace
+
+hako_ssh_allowed_users:
+  - "{{ ansible_user | default('ansible') }}"
+hako_ssh_dropin_path: /etc/ssh/sshd_config.d/00-hako-management.conf
+
+hako_journal_retention: 90day
+hako_journal_max_use: 1G
+hako_journal_keep_free: 1G
+
+hako_cloud_hypervisor_binary_source: ""
+hako_cloud_hypervisor_binary_sha256: ""
