@@ -32,34 +32,6 @@ func run() error {
 	if err != nil || os.Geteuid() != int(payload.Mount.UID) || os.Getegid() != int(payload.Mount.GID) {
 		return errors.New("validate unprivileged Workspace Agent identity")
 	}
-	keyPath := strings.TrimSpace(os.Getenv(workspaceagent.WorkspaceAgentTrustedKeysFileEnvironment))
-	if keyPath == "" || !strings.HasPrefix(keyPath, "/") {
-		return errors.New("configure image-owned Workspace Agent public keys")
-	}
-	keyFile, err := os.Open(keyPath)
-	if err != nil {
-		return errors.New("open image-provisioned Workspace Agent public keys")
-	}
-	keys, keyErr := workloadagent.LoadTrustedKeys(keyFile)
-	closeErr := keyFile.Close()
-	if keyErr != nil || closeErr != nil {
-		return errors.New("load image-provisioned Workspace Agent public keys")
-	}
-	agent, err := workspaceagent.NewWorkspaceShellAgent(keys, payload.GatewayOrigin)
-	if err != nil {
-		return errors.New("configure Workspace shell Agent")
-	}
-	if err := agent.BindWorkspaceRuntime(payload.MicroVMID, payload.Mount); err != nil {
-		return errors.New("bind Workspace shell Agent identity")
-	}
-	workspaceFiles, err := workspaceagent.NewWorkspaceFiles(payload.Mount.MountPath, payload.Mount.UID, payload.Mount.GID)
-	if err != nil {
-		return errors.New("configure confined Workspace file transfer")
-	}
-	defer workspaceFiles.Close()
-	if err := agent.BindWorkspaceFileRuntime(workspaceFiles); err != nil {
-		return errors.New("bind Workspace file transfer")
-	}
 	servicesEnabled := os.Getenv(workspaceagent.WorkspaceServicesEnabledEnvironment)
 	containerdSocket := strings.TrimSpace(os.Getenv(workspaceagent.ContainerdSocketEnvironment))
 	switch servicesEnabled {
@@ -74,6 +46,34 @@ func run() error {
 	default:
 		return errors.New("Workspace Service runtime setting is invalid")
 	}
+	keyPath := strings.TrimSpace(os.Getenv(workspaceagent.WorkspaceAgentTrustedKeysFileEnvironment))
+	if keyPath == "" || !strings.HasPrefix(keyPath, "/") {
+		return errors.New("configure image-owned Workspace Agent public keys")
+	}
+	keyFile, err := os.Open(keyPath)
+	if err != nil {
+		return errors.New("open image-provisioned Workspace Agent public keys")
+	}
+	keys, keyErr := workloadagent.LoadTrustedKeys(keyFile)
+	closeErr := keyFile.Close()
+	if keyErr != nil || closeErr != nil {
+		return errors.New("load image-provisioned Workspace Agent public keys")
+	}
+	agent, err := workspaceagent.NewWorkspaceShellAgentWithContainerd(keys, payload.GatewayOrigin, containerdSocket)
+	if err != nil {
+		return errors.New("configure Workspace shell Agent")
+	}
+	if err := agent.BindWorkspaceRuntime(payload.MicroVMID, payload.Mount); err != nil {
+		return errors.New("bind Workspace shell Agent identity")
+	}
+	workspaceFiles, err := workspaceagent.NewWorkspaceFiles(payload.Mount.MountPath, payload.Mount.UID, payload.Mount.GID)
+	if err != nil {
+		return errors.New("configure confined Workspace file transfer")
+	}
+	defer workspaceFiles.Close()
+	if err := agent.BindWorkspaceFileRuntime(workspaceFiles); err != nil {
+		return errors.New("bind Workspace file transfer")
+	}
 	if servicesEnabled == "true" {
 		engine, err := workspaceagent.NewNerdctlServiceEngine(workspaceagent.NerdctlServiceEngineConfig{
 			BinaryPath: "/usr/local/bin/nerdctl", ContainerdSocket: containerdSocket,
@@ -86,7 +86,7 @@ func run() error {
 			return errors.New("bind Workspace Service runtime")
 		}
 	}
-	codeServer, err := workspaceagent.StartWorkspaceCodeServer(payload.Mount)
+	codeServer, err := workspaceagent.StartWorkspaceCodeServerWithContainerd(payload.Mount, containerdSocket)
 	if err != nil {
 		return errors.New("start Workspace code-server")
 	}

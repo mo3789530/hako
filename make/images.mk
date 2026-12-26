@@ -64,10 +64,18 @@ build-workspace-microvm-image: check-workspace-image-build-host
 	@test -s "$(HAKO_SLIRP4NETNS_BINARY)" || (echo "slirp4netns binary is missing or empty" >&2; exit 1)
 	@test -n "$(HAKO_CODE_SERVER_VERSION)" || (echo "set HAKO_CODE_SERVER_VERSION to the pinned code-server version" >&2; exit 1)
 	@test -n "$(HAKO_CODE_SERVER_SHA256)" || (echo "set HAKO_CODE_SERVER_SHA256 to the pinned $(HAKO_WORKSPACE_IMAGE_ARCH) archive SHA-256" >&2; exit 1)
+	@test -n "$(HAKO_DEVCONTAINER_CLI_ARCHIVE)" || (echo "set HAKO_DEVCONTAINER_CLI_ARCHIVE to the pinned @devcontainers/cli npm archive" >&2; exit 1)
+	@test -n "$(HAKO_DEVCONTAINER_CLI_VERSION)" || (echo "set HAKO_DEVCONTAINER_CLI_VERSION to the pinned Dev Container CLI version" >&2; exit 1)
+	@test -n "$(HAKO_DEVCONTAINER_CLI_SHA256)" || (echo "set HAKO_DEVCONTAINER_CLI_SHA256 to the pinned Dev Container CLI archive SHA-256" >&2; exit 1)
 	@test -n "$(HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE)" || (echo "set HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE to a public-key JSON file" >&2; exit 1)
 	@test -s "$(HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE)" || (echo "Workspace Agent public-key JSON file is missing or empty" >&2; exit 1)
 	$(MAKE) validate-workspace-agent-keys HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE="$(HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE)" HAKO_PREVIEW_TICKET_KEY_ID="$(HAKO_PREVIEW_TICKET_KEY_ID)"
 	@test -s "$(HAKO_NERDCTL_FULL_ARCHIVE)" || (echo "nerdctl-full archive is missing or empty" >&2; exit 1)
+	@test -s "$(HAKO_DEVCONTAINER_CLI_ARCHIVE)" || (echo "Dev Container CLI archive is missing or empty" >&2; exit 1)
+	@set -e; archive_entries=$$(tar -tzf "$(HAKO_DEVCONTAINER_CLI_ARCHIVE)"); \
+	for required in package/package.json package/devcontainer.js; do \
+		printf '%s\n' "$$archive_entries" | grep -Fxq "$$required" || { echo "Dev Container CLI archive is missing $$required" >&2; exit 1; }; \
+	done
 	@set -e; archive_entries=$$(tar -tzf "$(HAKO_NERDCTL_FULL_ARCHIVE)"); \
 	for required in bin/nerdctl bin/containerd bin/containerd-rootless.sh bin/rootlesskit libexec/cni/firewall share/doc/nerdctl-full/README.md; do \
 		printf '%s\n' "$$archive_entries" | grep -Fxq "$$required" || { echo "nerdctl-full archive is missing $$required" >&2; exit 1; }; \
@@ -78,9 +86,10 @@ build-workspace-microvm-image: check-workspace-image-build-host
 	GOOS=linux GOARCH=$(HAKO_WORKSPACE_IMAGE_ARCH) CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o build/workspace-init/hako-local-workspace-guest-init ./cmd/guest/hako-local-workspace-guest-init
 	@if [ "$$(realpath -m "$(HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE)")" != "$$(realpath -m build/workspace-init/trusted-keys.json)" ]; then install -m 0644 "$(HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE)" build/workspace-init/trusted-keys.json; fi
 	install -m 0644 "$(HAKO_NERDCTL_FULL_ARCHIVE)" build/workspace-init/nerdctl-full-linux-$(HAKO_WORKSPACE_IMAGE_ARCH).tar.gz
+	install -m 0644 "$(HAKO_DEVCONTAINER_CLI_ARCHIVE)" build/workspace-init/devcontainer-cli.tgz
 	install -m 0644 "$(HAKO_SLIRP4NETNS_BINARY)" build/workspace-init/slirp4netns-$(HAKO_WORKSPACE_IMAGE_ARCH)
 	install -m 0644 images/workspace-init/Dockerfile build/workspace-init/Dockerfile
-	podman build --arch $(HAKO_WORKSPACE_IMAGE_ARCH) --build-arg HAKO_IMAGE_ARCH="$(HAKO_WORKSPACE_IMAGE_ARCH)" --build-arg HAKO_WORKSPACE_BASE_IMAGE="$(HAKO_WORKSPACE_BASE_IMAGE)" --build-arg EFS_UTILS_RPM_VERSION="$(HAKO_EFS_UTILS_RPM_VERSION)" --build-arg OPENSSH_RPM_VERSION="$(HAKO_OPENSSH_RPM_VERSION)" --build-arg NERDCTL_FULL_VERSION="$(HAKO_NERDCTL_FULL_VERSION)" --build-arg NERDCTL_FULL_SHA256="$(HAKO_NERDCTL_FULL_SHA256)" --build-arg CNI_PLUGINS_VERSION="$(HAKO_CNI_PLUGINS_VERSION)" --build-arg SLIRP4NETNS_VERSION="$(HAKO_SLIRP4NETNS_VERSION)" --build-arg SLIRP4NETNS_SHA256="$(HAKO_SLIRP4NETNS_SHA256)" --build-arg CODE_SERVER_VERSION="$(HAKO_CODE_SERVER_VERSION)" --build-arg CODE_SERVER_SHA256="$(HAKO_CODE_SERVER_SHA256)" --build-arg HAKO_WORKSPACE_SERVICES_ENABLED="$(HAKO_WORKSPACE_SERVICES_ENABLED)" --build-arg HAKO_WORKSPACE_AGENT_VSOCK_ENABLED="$(HAKO_WORKSPACE_AGENT_VSOCK_ENABLED)" --tag "$(HAKO_WORKSPACE_IMAGE_TAG)" -f build/workspace-init/Dockerfile build/workspace-init
+	podman build --arch $(HAKO_WORKSPACE_IMAGE_ARCH) --build-arg HAKO_IMAGE_ARCH="$(HAKO_WORKSPACE_IMAGE_ARCH)" --build-arg HAKO_WORKSPACE_BASE_IMAGE="$(HAKO_WORKSPACE_BASE_IMAGE)" --build-arg EFS_UTILS_RPM_VERSION="$(HAKO_EFS_UTILS_RPM_VERSION)" --build-arg OPENSSH_RPM_VERSION="$(HAKO_OPENSSH_RPM_VERSION)" --build-arg NERDCTL_FULL_VERSION="$(HAKO_NERDCTL_FULL_VERSION)" --build-arg NERDCTL_FULL_SHA256="$(HAKO_NERDCTL_FULL_SHA256)" --build-arg CNI_PLUGINS_VERSION="$(HAKO_CNI_PLUGINS_VERSION)" --build-arg SLIRP4NETNS_VERSION="$(HAKO_SLIRP4NETNS_VERSION)" --build-arg SLIRP4NETNS_SHA256="$(HAKO_SLIRP4NETNS_SHA256)" --build-arg CODE_SERVER_VERSION="$(HAKO_CODE_SERVER_VERSION)" --build-arg CODE_SERVER_SHA256="$(HAKO_CODE_SERVER_SHA256)" --build-arg DEVCONTAINER_CLI_VERSION="$(HAKO_DEVCONTAINER_CLI_VERSION)" --build-arg DEVCONTAINER_CLI_SHA256="$(HAKO_DEVCONTAINER_CLI_SHA256)" --build-arg HAKO_WORKSPACE_SERVICES_ENABLED="$(HAKO_WORKSPACE_SERVICES_ENABLED)" --build-arg HAKO_WORKSPACE_AGENT_VSOCK_ENABLED="$(HAKO_WORKSPACE_AGENT_VSOCK_ENABLED)" --tag "$(HAKO_WORKSPACE_IMAGE_TAG)" -f build/workspace-init/Dockerfile build/workspace-init
 
 check-workspace-image-build-host:
 	@set -e; host_arch=$$(uname -m); case "$$host_arch" in x86_64) host_arch=amd64 ;; aarch64|arm64) host_arch=arm64 ;; esac; \

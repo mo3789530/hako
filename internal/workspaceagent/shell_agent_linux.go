@@ -49,12 +49,20 @@ type WorkspaceShellAgent struct {
 }
 
 func NewWorkspaceShellAgent(keys map[string]ed25519.PublicKey, gatewayOrigin string) (*WorkspaceShellAgent, error) {
-	return newWorkspaceShellAgent(keys, gatewayOrigin, func(spec WorkspaceMountSpec) (*ShellManager, error) {
-		return NewShellManager(ShellConfig{WorkspaceRoot: spec.MountPath, RunAsUID: spec.UID, RunAsGID: spec.GID})
-	})
+	return NewWorkspaceShellAgentWithContainerd(keys, gatewayOrigin, "")
+}
+
+func NewWorkspaceShellAgentWithContainerd(keys map[string]ed25519.PublicKey, gatewayOrigin, containerdSocket string) (*WorkspaceShellAgent, error) {
+	return newWorkspaceShellAgentWithContainerd(keys, gatewayOrigin, func(spec WorkspaceMountSpec) (*ShellManager, error) {
+		return NewShellManager(ShellConfig{WorkspaceRoot: spec.MountPath, RunAsUID: spec.UID, RunAsGID: spec.GID, ContainerdSocket: containerdSocket})
+	}, containerdSocket)
 }
 
 func newWorkspaceShellAgent(keys map[string]ed25519.PublicKey, gatewayOrigin string, factory workspaceShellFactory) (*WorkspaceShellAgent, error) {
+	return newWorkspaceShellAgentWithContainerd(keys, gatewayOrigin, factory, "")
+}
+
+func newWorkspaceShellAgentWithContainerd(keys map[string]ed25519.PublicKey, gatewayOrigin string, factory workspaceShellFactory, containerdSocket string) (*WorkspaceShellAgent, error) {
 	origin := strings.TrimSpace(gatewayOrigin)
 	if len(keys) == 0 || len(keys) > 32 || origin == "" || factory == nil {
 		return nil, errors.New("Workspace Agent keys, Gateway origin, and shell factory are required")
@@ -67,7 +75,12 @@ func newWorkspaceShellAgent(keys map[string]ed25519.PublicKey, gatewayOrigin str
 		keyCopy[id] = append(ed25519.PublicKey(nil), key...)
 	}
 	return &WorkspaceShellAgent{keys: keyCopy, gatewayOrigin: origin, factory: factory,
-		execFactory: func(spec WorkspaceMountSpec) (*ExecManager, error) { return NewExecManager(spec.MountPath) },
+		execFactory: func(spec WorkspaceMountSpec) (*ExecManager, error) {
+			if containerdSocket == "" {
+				return NewExecManager(spec.MountPath)
+			}
+			return NewExecManagerWithContainerd(spec.MountPath, spec.UID, containerdSocket)
+		},
 		vscodeDial: func(ctx context.Context) (net.Conn, error) {
 			return (&net.Dialer{Timeout: workspaceAgentConnectTimeout}).DialContext(ctx, "tcp", "127.0.0.1:8081")
 		}, sshDial: func(ctx context.Context) (net.Conn, error) {

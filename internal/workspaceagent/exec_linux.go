@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,10 +26,28 @@ const workspaceExecPath = "/usr/local/bin:/usr/bin:/bin"
 // Workspace Session with the explicit exec permission. It pins cwd to the
 // Workspace and does not inherit the Agent environment.
 type ExecManager struct {
-	root string
+	root             string
+	containerdSocket string
+	containerdUID    uint32
 }
 
 func NewExecManager(workspaceRoot string) (*ExecManager, error) {
+	return newExecManager(workspaceRoot, "")
+}
+
+func NewExecManagerWithContainerd(workspaceRoot string, uid uint32, socket string) (*ExecManager, error) {
+	if uid == 0 || socket != filepath.Join("/run/user", strconv.FormatUint(uint64(uid), 10), "containerd", "containerd.sock") {
+		return nil, workspaceprotocol.ErrInvalidExec
+	}
+	manager, err := newExecManager(workspaceRoot, socket)
+	if err != nil {
+		return nil, err
+	}
+	manager.containerdUID = uid
+	return manager, nil
+}
+
+func newExecManager(workspaceRoot, containerdSocket string) (*ExecManager, error) {
 	root, err := filepath.Abs(strings.TrimSpace(workspaceRoot))
 	if err != nil || root == "/" || strings.TrimSpace(workspaceRoot) == "" {
 		return nil, workspaceprotocol.ErrInvalidExec
@@ -37,7 +56,7 @@ func NewExecManager(workspaceRoot string) (*ExecManager, error) {
 	if err != nil || !info.IsDir() {
 		return nil, workspaceprotocol.ErrInvalidExec
 	}
-	return &ExecManager{root: root}, nil
+	return &ExecManager{root: root, containerdSocket: containerdSocket}, nil
 }
 
 func (m *ExecManager) Run(parent context.Context, request workspaceprotocol.ExecRequest) (workspaceprotocol.ExecResult, error) {
@@ -57,6 +76,9 @@ func (m *ExecManager) Run(parent context.Context, request workspaceprotocol.Exec
 	command := exec.CommandContext(ctx, program, request.Argv[1:]...)
 	command.Dir = m.root
 	command.Env = []string{"HOME=" + m.root, "PATH=" + workspaceExecPath, "LANG=C.UTF-8", "TERM=dumb"}
+	if m.containerdSocket != "" {
+		command.Env = append(command.Env, rootlessContainerdClientEnvironment(m.containerdUID, m.containerdSocket)...)
+	}
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.WaitDelay = 2 * time.Second
 	command.Cancel = func() error {

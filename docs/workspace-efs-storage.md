@@ -77,8 +77,11 @@ and retains the marker for retry. A pre-existing
 unowned mount fails closed. The process must run as root in the guest init
 layer, while the interactive Agent should run unprivileged after mount. The
 image build requires `HAKO_EFS_UTILS_RPM_VERSION`,
-`HAKO_CODE_SERVER_VERSION`, `HAKO_CODE_SERVER_SHA256`, and public Agent keys;
-package/archive versions and the code-server digest are pinned build inputs.
+`HAKO_CODE_SERVER_VERSION`, `HAKO_CODE_SERVER_SHA256`, the pinned
+Dev Container CLI npm archive/version/SHA-256, and public Agent keys;
+package/archive versions and digests are pinned build inputs. Project-level
+Dev Container usage is documented in
+[Workspace Dev Containers](workspace-devcontainers.md).
 AL2023 publishes the helper in its package repositories ([AWS AL2023 EFS
 instructions](https://docs.aws.amazon.com/linux/al2023/ug/efs.html)). Build
 locally with `make build-workspace-microvm-image`. The image

@@ -11,8 +11,8 @@
 | GitHub Actions / 承認済み Claude Code Action | Resource Plane の Lambda MicroVM | Admission、Runner起動、結果、cleanupをfake/PostgreSQLで検証済み。実AWSのimage、IAM、network、GitHub連携は未受入。 |
 | Hako Coding Agent | Amazon Bedrock AgentCore Runtime | attempt固定、source/proposal契約、Worker、AWS SDK adapter、専用queue、default-off Lambda consumerを実装。Runtime image、独立検証接続、実AWS隔離・cleanupは未受入。 |
 | 管理Workspace / VS Code | Resource Plane の Lambda MicroVM | API、Gateway、Guest、永続storageを実装。実AWS MicroVM上のWorkspace受け入れは未実施。 |
-| ローカルWorkspace VM | Cloud Hypervisor + KVM | ローカルAPI、IDP、Outbox worker、Controller、Gatewayを接続。v54.1でVM lifecycle、Guest boot、Agent heartbeatを確認。対話CLIとcheckoutのCloud Hypervisor受け入れは未実施。 |
-| ローカルWorkspace container | Podman | ローカルControl Planeからcontainer lifecycleと永続`/workspace`を扱う。Guest Agentを介した対話接続は未対応。 |
+| ローカルWorkspace VM | Cloud Hypervisor + KVM | ローカルAPI、IDP、Outbox worker、Controller、Gatewayを接続。v54.1でVM lifecycle、Guest boot、Agent heartbeatを確認。プロジェクト別Dev Container CLIとGuest内rootless containerd接続を実装。Cloud Hypervisor受け入れは未実施。 |
+| ローカルWorkspace container | Podman | ローカルControl Planeからcontainer lifecycleと永続`/workspace`を扱い、Hako CLIからプロジェクトコンテナを起動・操作可能。Guest Agentを介した`hako shell`/`exec`は未対応。 |
 
 ## 設計上の境界
 
@@ -30,11 +30,15 @@
 5. [Coding Agent platform](coding-agent-platform.md) — AgentCoreの実行設計。
 6. [タスク台帳](../tasks/README.md) — 実装順、依存関係、進捗、外部受入ゲート。
 
+WorkspaceごとのプロジェクトDev Containerについては
+[Workspace Dev Containers](workspace-devcontainers.md) と
+[Task 104](../tasks/task-104-workspace-project-devcontainers.md)を参照してください。
+
 ## ローカルで動かす
 
 `make dev-local-workspace-web` はローカルAPI、loopback-only IDP、Workspace worker/controller、Web Consoleを起動します。GatewayとHako CLIは起動しません。Runtimeは既定でPodmanです。Cloud Hypervisor VMにはLinux/KVM、Guest image、launch profileを設定します。詳細な環境変数と手順は[Cloud Hypervisor runbook](local-workspace-cloud-hypervisor.md)を参照してください。
 
-Hako CLIはローカルIDPでログインし、同じControl Plane APIを使います。Podman profileはWorkspace lifecycle用です。`hako shell`、`hako exec`などGuest対話CLIのCloud Hypervisor受け入れは、VM移行後の再確認が残っています。
+Hako CLIはローカルIDPでログインし、同じControl Plane APIを使います。Podman profileでプロジェクトDev Containerを起動する手順は[Workspace Dev Containers](workspace-devcontainers.md)を参照してください。`hako shell`、`hako exec`などGuest対話CLIのCloud Hypervisor受け入れは、VM移行後の再確認が残っています。
 
 ## 受け入れ待ち
 

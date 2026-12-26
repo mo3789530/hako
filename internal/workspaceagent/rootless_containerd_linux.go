@@ -50,6 +50,18 @@ func (d *RootlessContainerd) SocketPath() string {
 	return d.config.SocketPath
 }
 
+func rootlessContainerdClientEnvironment(uid uint32, socket string) []string {
+	runtimeDir := "/run/user/" + strconv.FormatUint(uint64(uid), 10)
+	dataDir := filepath.Join("/tmp", "hako-containerd-"+strconv.FormatUint(uint64(uid), 10))
+	return []string{
+		"CONTAINERD_ADDRESS=" + socket,
+		"CONTAINERD_SNAPSHOTTER=native",
+		"XDG_RUNTIME_DIR=" + runtimeDir,
+		"XDG_DATA_HOME=" + dataDir,
+		"XDG_CONFIG_HOME=" + filepath.Join(dataDir, "config"),
+	}
+}
+
 type rootlessContainerdProcess struct {
 	command *exec.Cmd
 	done    chan error

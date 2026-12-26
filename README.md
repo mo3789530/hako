@@ -73,7 +73,7 @@ HAKO_API_URL=http://127.0.0.1:8080 \
 build/hako login
 ```
 
-Podman Runtime は Workspace の作成・状態管理に対応します。`hako shell` / `hako exec` など Guest との対話操作には Cloud Hypervisor Runtime が必要です。Cloud Hypervisor への CLI 実 VM smoke は移行後の再確認が残っています。詳しい準備と受け入れ状況は[ローカル Workspace の Cloud Hypervisor 手順](docs/local-workspace-cloud-hypervisor.md)、CLI の使い方は[Workspace CLI](docs/workspace-cli.md)を参照してください。
+Podman Runtime ではWorkspace管理に加え、`hako devcontainer up|exec|stop|down`でプロジェクトDev Containerを操作できます。`hako shell` / `hako exec` などGuest Agent経由の接続にはCloud Hypervisor Runtimeが必要です。詳しい手順は[Workspace Dev Containers](docs/workspace-devcontainers.md)と[Workspace CLI](docs/workspace-cli.md)を参照してください。
 
 ## 2. 全体アーキテクチャ
 

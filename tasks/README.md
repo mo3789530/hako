@@ -4,6 +4,8 @@
 
 ## 現在の着手候補
 
+- [Task 104 — Workspace Project Dev Containers](task-104-workspace-project-devcontainers.md): Cloud HypervisorではGuest内rootless containerd、Podmanでは`hako devcontainer` CLIとホスト側Podmanを使ってproject pathごとの`.devcontainer/devcontainer.json`を起動・操作する。実機受け入れとブラウザーIDEのコンテナ接続は残る。
+
 - [Task 101 — Hako Web Console](task-101-frontend-console.md): React/TanStack Consoleをページ単位で構成し、Tailwind CSS、Oxlint、Oxfmtを追加。Run一覧・詳細/Kanban・認証・キャンセル・Spec Kit設定プレビューとDirect Run作成、artifact downloadをローカル実装。OpenAPI型生成、CI、19件のmock E2Eを追加。実Cognito/staging受け入れは残る。Spec Kitの承認・再開UI/APIとローカルRuntime接続は実装済みだが、managed-runtime staging受け入れまで実行Capabilityはdefault-off。
 
 - [Task 100 — Coding Agent Subprocess](task-100-coding-agent-subprocess.md): Direct を維持しながらSpec KitとCheckpoint復元を追加。GitHub reusable workflowを固定GitHub OIDC identityでRun作成へ接続。残りはAgentCore/GitHub Actions経路のAWS staging受け入れ。

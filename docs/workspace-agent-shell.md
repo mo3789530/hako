@@ -170,7 +170,7 @@ Production key rotation/distribution is unresolved. Keep Workspace runtime
 exposure disabled until deployment gates are complete.
 
 Build the dedicated image with
-`make build-workspace-microvm-image HAKO_EFS_UTILS_RPM_VERSION=<pinned-version> HAKO_OPENSSH_RPM_VERSION=<pinned-version> HAKO_NERDCTL_FULL_ARCHIVE=<reviewed-linux-arm64-tar.gz> HAKO_NERDCTL_FULL_VERSION=<pinned-version> HAKO_NERDCTL_FULL_SHA256=<reviewed-sha256> HAKO_CNI_PLUGINS_VERSION=v1.9.1 HAKO_CODE_SERVER_VERSION=4.141.0 HAKO_CODE_SERVER_SHA256=e5cc78da1d631c6cf6162f9b18eeaa8ee9d3239e1a88bb99d0602cdc5fa1852d HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE=<public-keys.json> HAKO_PREVIEW_TICKET_KEY_ID=<matching-key-id>`.
+`make build-workspace-microvm-image HAKO_EFS_UTILS_RPM_VERSION=<pinned-version> HAKO_OPENSSH_RPM_VERSION=<pinned-version> HAKO_NERDCTL_FULL_ARCHIVE=<reviewed-linux-arm64-tar.gz> HAKO_NERDCTL_FULL_VERSION=<pinned-version> HAKO_NERDCTL_FULL_SHA256=<reviewed-sha256> HAKO_CNI_PLUGINS_VERSION=v1.9.1 HAKO_CODE_SERVER_VERSION=4.141.0 HAKO_CODE_SERVER_SHA256=e5cc78da1d631c6cf6162f9b18eeaa8ee9d3239e1a88bb99d0602cdc5fa1852d HAKO_DEVCONTAINER_CLI_ARCHIVE=<pinned-cli-npm-tarball> HAKO_DEVCONTAINER_CLI_VERSION=<pinned-version> HAKO_DEVCONTAINER_CLI_SHA256=<reviewed-sha256> HAKO_WORKSPACE_AGENT_TRUSTED_KEYS_FILE=<public-keys.json> HAKO_PREVIEW_TICKET_KEY_ID=<matching-key-id>`.
 The code-server archive is fetched from the upstream GitHub release and
 verified against the supplied ARM64 SHA-256 before it is copied into the
 runtime image. Keep both version and digest pinned together when updating it.
@@ -207,6 +207,14 @@ cgroup/resource-limit enforcement, and the Lambda MicroVM image must pass the
 runtime PoC before enabling the flag in a deployed image. Slirp currently
 allows outbound network access and is not an egress policy; do not treat it as
 tenant egress isolation.
+The `@devcontainers/cli` npm archive is supplied by the caller and checked
+against its version and SHA-256. The image uses the code-server-bundled Node
+runtime to execute the CLI. Enable the Service runtime when building an image
+for Dev Containers; `hako exec` then receives the fixed Guest-local
+`CONTAINERD_ADDRESS` so `devcontainer --docker-path /usr/local/bin/nerdctl`
+can control the rootless engine. See
+[Workspace Dev Containers](workspace-devcontainers.md) for per-project usage
+and current integration limits.
 The AWS [CreateMicrovmAuthToken API](https://docs.aws.amazon.com/lambda/latest/microvm-api/API_CreateMicrovmAuthToken.html)
 supports one or more allowed ports and a 1–60 minute expiration; Hako requests
 only port 8080 for two minutes. AWS documents the required base protocol and

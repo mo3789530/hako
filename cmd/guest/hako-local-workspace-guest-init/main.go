@@ -23,12 +23,13 @@ import (
 )
 
 const (
-	localWorkspaceDevice  = "/dev/vda"
-	localWorkspacePath    = "/workspace"
-	localWorkspaceUID     = uint32(100000)
-	localWorkspaceKeys    = "/etc/hako/workspace-agent-public-keys.json"
-	localModulesManifest  = "/etc/hako/local-workspace-kernel-modules"
-	localModulesDirectory = "/lib/hako-local-workspace/modules"
+	localWorkspaceDevice   = "/dev/vda"
+	localWorkspacePath     = "/workspace"
+	localWorkspaceUID      = uint32(100000)
+	localWorkspaceKeys     = "/etc/hako/workspace-agent-public-keys.json"
+	localWorkspaceServices = "/etc/hako/workspace-services-enabled"
+	localModulesManifest   = "/etc/hako/local-workspace-kernel-modules"
+	localModulesDirectory  = "/lib/hako-local-workspace/modules"
 )
 
 var (
@@ -163,6 +164,10 @@ func run() error {
 	if err != nil {
 		return guestInitFailure("workspace_identity", err)
 	}
+	enableServices, err := localWorkspaceServicesEnabled()
+	if err != nil {
+		return guestInitFailure("workspace_services_config", err)
+	}
 	if err := mountWorkspaceDisk(); err != nil {
 		return guestInitFailure("workspace_disk", err)
 	}
@@ -187,6 +192,7 @@ func run() error {
 	supervisor, err := workspaceagent.NewLinuxWorkspaceAgentSupervisor(workspaceagent.WorkspaceAgentSupervisorConfig{
 		TrustedKeysFile: localWorkspaceKeys,
 		GatewayOrigin:   config.GatewayOrigin,
+		EnableServices:  enableServices,
 		EnableVsock:     true,
 		EnableSSH:       true,
 	})
@@ -223,6 +229,24 @@ func run() error {
 	mounted = false
 	fmt.Fprintln(os.Stdout, "HAKO_LOCAL_GUEST_QUIESCENT_V1")
 	return nil
+}
+
+func localWorkspaceServicesEnabled() (bool, error) {
+	value, err := os.ReadFile(localWorkspaceServices)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, errors.New("read local Workspace Service setting")
+	}
+	switch strings.TrimSpace(string(value)) {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, errors.New("local Workspace Service setting is invalid")
+	}
 }
 
 func bringLoopbackUp() error {

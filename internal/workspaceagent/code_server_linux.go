@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -36,18 +37,29 @@ type WorkspaceCodeServerProcess struct {
 }
 
 func StartWorkspaceCodeServer(spec WorkspaceMountSpec) (*WorkspaceCodeServerProcess, error) {
+	return StartWorkspaceCodeServerWithContainerd(spec, "")
+}
+
+func StartWorkspaceCodeServerWithContainerd(spec WorkspaceMountSpec, containerdSocket string) (*WorkspaceCodeServerProcess, error) {
 	if !validWorkspaceMountSpec(spec) {
 		return nil, ErrCodeServerUnavailable
 	}
-	return startWorkspaceCodeServer(WorkspaceCodeServerPath, spec.MountPath, spec.UID, spec.GID, waitWorkspaceCodeServerReady)
+	return startWorkspaceCodeServer(WorkspaceCodeServerPath, spec.MountPath, spec.UID, spec.GID, waitWorkspaceCodeServerReady, containerdSocket)
 }
 
-func startWorkspaceCodeServer(binary, root string, uid, gid uint32, waitReady func(*exec.Cmd, <-chan struct{}, time.Duration) error) (*WorkspaceCodeServerProcess, error) {
+func startWorkspaceCodeServer(binary, root string, uid, gid uint32, waitReady func(*exec.Cmd, <-chan struct{}, time.Duration) error, containerdSockets ...string) (*WorkspaceCodeServerProcess, error) {
 	binary = strings.TrimSpace(binary)
 	info, statErr := os.Stat(binary)
 	if !filepath.IsAbs(binary) || statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 ||
-		!filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" || uid == 0 || gid == 0 || waitReady == nil {
+		!filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" || uid == 0 || gid == 0 || waitReady == nil || len(containerdSockets) > 1 {
 		return nil, ErrCodeServerUnavailable
+	}
+	containerdSocket := ""
+	if len(containerdSockets) == 1 {
+		containerdSocket = strings.TrimSpace(containerdSockets[0])
+		if containerdSocket != "" && containerdSocket != filepath.Join("/run/user", strconv.FormatUint(uint64(uid), 10), "containerd", "containerd.sock") {
+			return nil, ErrCodeServerUnavailable
+		}
 	}
 	dataDir := filepath.Join(root, ".hako", "code-server", "data")
 	extensionsDir := filepath.Join(root, ".hako", "code-server", "extensions")
@@ -56,6 +68,9 @@ func startWorkspaceCodeServer(binary, root string, uid, gid uint32, waitReady fu
 	command := exec.Command(binary, args...)
 	command.Dir = root
 	command.Env = []string{"HOME=" + root, "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "TERM=xterm-256color", "NO_COLOR=1"}
+	if containerdSocket != "" {
+		command.Env = append(command.Env, rootlessContainerdClientEnvironment(uid, containerdSocket)...)
+	}
 	command.Stdin, command.Stdout, command.Stderr = nil, io.Discard, io.Discard
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
 	if os.Geteuid() == 0 {

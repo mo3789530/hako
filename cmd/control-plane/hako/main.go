@@ -195,6 +195,12 @@ func main() {
 			fmt.Fprintf(os.Stderr, "hako exec: %v\n", err)
 			os.Exit(1)
 		}
+	case len(os.Args) >= 3 && os.Args[1] == "devcontainer":
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		if code := runWorkspaceDevContainerCLI(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr); code != 0 {
+			os.Exit(code)
+		}
 	case (len(os.Args) == 4 || len(os.Args) == 5) && os.Args[1] == "open":
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
@@ -467,6 +473,7 @@ Workspace:
   hako create <tenant-id> <workspace-name> [--idempotency-key <key>]
   hako list <tenant-id> [limit] [offset]
   hako get|wait|shell|open|ssh-proxy <tenant-id> <workspace-id> ...
+  hako devcontainer up|exec|stop|down <tenant-id> <workspace-id> ...
   hako cp <tenant-id> <workspace-id> <local-path> <workspace-path>
   hako cp --from <tenant-id> <workspace-id> <workspace-path> <local-path>
   hako forward <tenant-id> <workspace-id> <remote-port> [local-port]

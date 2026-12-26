@@ -57,6 +57,13 @@ Hypervisor; otherwise it uses Podman. Set `HAKO_LOCAL_WORKSPACE_RUNTIME`
 explicitly to override that choice. Cloud Hypervisor requires a Linux host
 with KVM, a launch profile, and the binary paths described above:
 
+Project Dev Containers use the Cloud Hypervisor Guest Agent and rootless
+containerd. Build the Guest image with
+`HAKO_WORKSPACE_SERVICES_ENABLED=true` and the pinned Dev Container CLI inputs
+described in [Workspace Dev Containers](workspace-devcontainers.md). The
+Podman Workspace profile supports project Dev Containers through the Hako CLI
+and the host's rootless Podman runtime; it does not use the Guest Agent.
+
 ```sh
 HAKO_LOCAL_CLOUD_HYPERVISOR_BINARY=/usr/bin/cloud-hypervisor \
 HAKO_LOCAL_CLOUD_HYPERVISOR_LAUNCH_SPEC=/path/to/cloud-hypervisor-launch.json \
@@ -72,6 +79,10 @@ and removes the container and its data on delete. The image must contain
 `/bin/sh` and `sleep` for the default command. Set
 `HAKO_LOCAL_PODMAN_COMMAND_JSON` to a JSON string array to override the image
 command; use `[]` to run the image's configured default:
+
+Project Dev Containers on this profile use the Hako CLI and persistent
+Workspace directory described in
+[Workspace Dev Containers](workspace-devcontainers.md).
 
 ```sh
 HAKO_LOCAL_WORKSPACE_RUNTIME=podman \

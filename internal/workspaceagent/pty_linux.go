@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,26 +42,29 @@ const (
 )
 
 type ShellConfig struct {
-	WorkspaceRoot string
-	RunAsUID      uint32
-	RunAsGID      uint32
-	MaxSessions   int
-	SessionTTL    time.Duration
-	Now           func() time.Time
+	WorkspaceRoot    string
+	RunAsUID         uint32
+	RunAsGID         uint32
+	ContainerdSocket string
+	MaxSessions      int
+	SessionTTL       time.Duration
+	Now              func() time.Time
 }
 
 // ShellManager starts only the image-owned /bin/sh in an image-configured
-// workspace root. Callers cannot provide a binary, argv, or environment.
+// workspace root. Callers cannot provide a binary, argv, or environment; the
+// optional containerd settings come only from the fixed Workspace binding.
 type ShellManager struct {
-	mu       sync.Mutex
-	root     string
-	uid      uint32
-	gid      uint32
-	max      int
-	ttl      time.Duration
-	now      func() time.Time
-	sessions map[string]*ShellSession
-	closed   bool
+	mu               sync.Mutex
+	root             string
+	uid              uint32
+	gid              uint32
+	containerdSocket string
+	max              int
+	ttl              time.Duration
+	now              func() time.Time
+	sessions         map[string]*ShellSession
+	closed           bool
 }
 
 type ShellSession struct {
@@ -107,6 +111,9 @@ func NewShellManager(config ShellConfig) (*ShellManager, error) {
 		(os.Geteuid() != 0 && (config.RunAsUID != uint32(os.Geteuid()) || config.RunAsGID != uint32(os.Getegid()))) {
 		return nil, ErrInvalidConfig
 	}
+	if config.ContainerdSocket != "" && config.ContainerdSocket != filepath.Join("/run/user", strconv.FormatUint(uint64(config.RunAsUID), 10), "containerd", "containerd.sock") {
+		return nil, ErrInvalidConfig
+	}
 	if config.MaxSessions == 0 {
 		config.MaxSessions = defaultSessionLimit
 	}
@@ -122,7 +129,7 @@ func NewShellManager(config ShellConfig) (*ShellManager, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	return &ShellManager{root: root, uid: config.RunAsUID, gid: config.RunAsGID, max: config.MaxSessions, ttl: config.SessionTTL,
+	return &ShellManager{root: root, uid: config.RunAsUID, gid: config.RunAsGID, containerdSocket: config.ContainerdSocket, max: config.MaxSessions, ttl: config.SessionTTL,
 		now: config.Now, sessions: make(map[string]*ShellSession)}, nil
 }
 
@@ -183,6 +190,9 @@ func (m *ShellManager) open(ctx context.Context, size TerminalSize, owner string
 	command.WaitDelay = 500 * time.Millisecond
 	command.Dir = m.root
 	command.Env = []string{"HOME=" + m.root, "PATH=/usr/local/bin:/usr/bin:/bin", "TERM=xterm-256color", "LANG=C.UTF-8"}
+	if m.containerdSocket != "" {
+		command.Env = append(command.Env, rootlessContainerdClientEnvironment(m.uid, m.containerdSocket)...)
+	}
 	command.Stdin, command.Stdout, command.Stderr = slave, slave, slave
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0, Pdeathsig: syscall.SIGKILL}
 	if uint32(os.Geteuid()) != m.uid || uint32(os.Getegid()) != m.gid {

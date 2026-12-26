@@ -81,6 +81,32 @@ CLI. Relative executable paths must resolve within `/workspace`; absolute
 image-provided executables are allowed. This route is locally tested, but
 deployed Lambda MicroVM image/routing verification remains outstanding.
 
+## Podman project Dev Containers
+
+On a local Podman Workspace, `hako devcontainer` authenticates the requested
+Tenant and Workspace through the Hako API, then uses the host's rootless
+Podman and Dev Container CLI. Install `@devcontainers/cli`, start the
+Workspace, and run:
+
+```sh
+hako devcontainer up <tenant-id> <workspace-id> /path/to/project
+hako devcontainer exec <tenant-id> <workspace-id> <project-name> -- npm test
+hako devcontainer stop <tenant-id> <workspace-id> <project-name>
+hako devcontainer down <tenant-id> <workspace-id> <project-name>
+```
+
+`up` copies the source directory into the Workspace's persistent `/workspace`
+backing directory when the destination does not exist. Later `up` calls reuse
+that copy; edit it directly or update it with Git. The project name is the
+source directory's basename. Hako lifecycle operations pause, resume, and
+delete project containers carrying the matching Workspace allocation labels.
+This host-operated route does not provide Podman Workspace `hako shell` or
+`hako exec`; those commands use the Cloud Hypervisor Guest Agent path. Set
+`HAKO_LOCAL_PODMAN_BINARY` and `HAKO_DEVCONTAINER_CLI_BINARY` to select
+non-default executables. To give the project container GitHub read access,
+configure a dedicated SSH agent mount as described in
+[Workspace Dev Containers](workspace-devcontainers.md#github-access-from-a-podman-dev-container).
+
 `hako open` starts a local listener bound only to `127.0.0.1`, opens the
 browser at that URL, and forwards each browser TCP connection through a
 short-lived `vscode` Session Ticket and the Gateway's fixed VS Code route.
